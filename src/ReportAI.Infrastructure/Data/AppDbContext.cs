@@ -34,6 +34,7 @@ public class AppDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<Embedding> Embeddings => Set<Embedding>();
+    public DbSet<SessionAttachment> SessionAttachments => Set<SessionAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -142,6 +142,13 @@ public class SectionGenerationService : ISectionGenerationService
                 ))
                 .ToListAsync(ct);
 
+            var attachments = await _db.SessionAttachments
+                .Where(a => a.SessionId == session.Id)
+                .Select(a => new AttachmentSummary(
+                    a.Id, a.FileName, a.FileType, a.MimeType, a.FileSizeBytes, a.Description, null, a.CreatedAt
+                ))
+                .ToListAsync(ct);
+
             sessionSummaries.Add(new SessionSummary(
                 session.Id,
                 session.SessionNumber,
@@ -150,7 +157,8 @@ public class SectionGenerationService : ISectionGenerationService
                 session.InputMode,
                 notes,
                 instruments.ToArray(),
-                objectives.ToArray()
+                objectives.ToArray(),
+                attachments.ToArray()
             ));
         }
 

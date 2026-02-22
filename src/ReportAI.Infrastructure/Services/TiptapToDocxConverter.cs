@@ -3,11 +3,21 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using ReportAI.Core.Interfaces;
+using A = DocumentFormat.OpenXml.Drawing;
+using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
+using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace ReportAI.Infrastructure.Services;
 
 public class TiptapToDocxConverter : ITiptapToDocxConverter
 {
+    private readonly HttpClient? _httpClient;
+
+    public TiptapToDocxConverter(IHttpClientFactory? httpClientFactory = null)
+    {
+        _httpClient = httpClientFactory?.CreateClient("DocxImages");
+    }
+
     public byte[] Convert(JsonDocument tiptapJson, string title, string? patientInitials = null)
     {
         using var memoryStream = new MemoryStream();
@@ -28,7 +38,7 @@ public class TiptapToDocxConverter : ITiptapToDocxConverter
             {
                 foreach (var node in content.EnumerateArray())
                 {
-                    ProcessNode(body, node);
+                    ProcessNode(body, mainPart, node, _httpClient);
                 }
             }
 
@@ -42,7 +52,7 @@ public class TiptapToDocxConverter : ITiptapToDocxConverter
         return memoryStream.ToArray();
     }
 
-    private static void ProcessNode(Body body, JsonElement node)
+    private static void ProcessNode(Body body, MainDocumentPart mainPart, JsonElement node, HttpClient? httpClient)
     {
         var type = node.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
 
@@ -78,6 +88,12 @@ public class TiptapToDocxConverter : ITiptapToDocxConverter
                 break;
             case "aiParagraph":
                 ProcessParagraph(body, node);
+                break;
+            case "sessionReference":
+                ProcessSessionReference(body, node);
+                break;
+            case "image":
+                ProcessImage(body, mainPart, node, httpClient);
                 break;
             default:
                 // Fallback: try to extract text content
@@ -225,6 +241,122 @@ public class TiptapToDocxConverter : ITiptapToDocxConverter
 
         if (table.ChildElements.Count > 1)
             body.AppendChild(table);
+    }
+
+    private static void ProcessImage(Body body, MainDocumentPart mainPart, JsonElement node, HttpClient? httpClient)
+    {
+        if (!node.TryGetProperty("attrs", out var attrs)) return;
+        var src = attrs.TryGetProperty("src", out var srcEl) ? srcEl.GetString() : null;
+        if (string.IsNullOrWhiteSpace(src) || httpClient == null)
+        {
+            // Fallback: render alt text as paragraph
+            var alt = attrs.TryGetProperty("alt", out var altEl) ? altEl.GetString() ?? "" : "[Imagen]";
+            body.AppendChild(CreateStyledParagraph($"[{alt}]", "Normal"));
+            return;
+        }
+
+        try
+        {
+            using var response = httpClient.GetAsync(src).GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode)
+            {
+                body.AppendChild(CreateStyledParagraph("[Imagen no disponible]", "Normal"));
+                return;
+            }
+
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/png";
+            var imagePartType = contentType switch
+            {
+                "image/jpeg" => ImagePartType.Jpeg,
+                "image/webp" => ImagePartType.Png, // OpenXml doesn't support WebP natively
+                _ => ImagePartType.Png,
+            };
+
+            var imageData = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+            var imagePart = mainPart.AddImagePart(imagePartType);
+            using (var stream = new MemoryStream(imageData))
+            {
+                imagePart.FeedData(stream);
+            }
+
+            var relationshipId = mainPart.GetIdOfPart(imagePart);
+
+            // Default size: 5 inches wide, 3.75 inches tall (4:3 aspect ratio)
+            // 914400 EMUs per inch
+            long widthEmu = 5 * 914400;
+            long heightEmu = (long)(3.75 * 914400);
+
+            var drawing = new Drawing(
+                new DW.Inline(
+                    new DW.Extent { Cx = widthEmu, Cy = heightEmu },
+                    new DW.DocProperties { Id = 1, Name = "Image" },
+                    new A.Graphic(
+                        new A.GraphicData(
+                            new PIC.Picture(
+                                new PIC.NonVisualPictureProperties(
+                                    new PIC.NonVisualDrawingProperties { Id = 0, Name = "Image" },
+                                    new PIC.NonVisualPictureDrawingProperties()),
+                                new PIC.BlipFill(
+                                    new A.Blip { Embed = relationshipId },
+                                    new A.Stretch(new A.FillRectangle())),
+                                new PIC.ShapeProperties(
+                                    new A.Transform2D(
+                                        new A.Offset { X = 0, Y = 0 },
+                                        new A.Extents { Cx = widthEmu, Cy = heightEmu }),
+                                    new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })
+                            )
+                        ) { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }
+                    )
+                ) { DistanceFromTop = 0, DistanceFromBottom = 0, DistanceFromLeft = 0, DistanceFromRight = 0 });
+
+            body.AppendChild(new Paragraph(new Run(drawing)));
+        }
+        catch
+        {
+            body.AppendChild(CreateStyledParagraph("[Error al cargar imagen]", "Normal"));
+        }
+    }
+
+    private static void ProcessSessionReference(Body body, JsonElement node)
+    {
+        // Build attribution header from attrs
+        var parts = new List<string>();
+        if (node.TryGetProperty("attrs", out var attrs))
+        {
+            if (attrs.TryGetProperty("sessionNumber", out var sn) && sn.ValueKind == JsonValueKind.Number)
+                parts.Add($"Sesion #{sn.GetInt32()}");
+            if (attrs.TryGetProperty("sessionDate", out var sd) && sd.ValueKind == JsonValueKind.String)
+                parts.Add(sd.GetString() ?? "");
+            if (attrs.TryGetProperty("instrumentName", out var iname) && iname.ValueKind == JsonValueKind.String)
+                parts.Add(iname.GetString() ?? "");
+        }
+
+        var headerText = parts.Count > 0 ? string.Join(" — ", parts) : "Referencia";
+
+        // Header paragraph (italic, gray)
+        var headerParagraph = new Paragraph();
+        headerParagraph.ParagraphProperties = new ParagraphProperties(
+            new Indentation { Left = "360" });
+        var headerRun = new Run(new Text(headerText) { Space = SpaceProcessingModeValues.Preserve });
+        headerRun.RunProperties = new RunProperties(
+            new Italic(),
+            new Color { Val = "999999" },
+            new FontSize { Val = "18" });
+        headerParagraph.AppendChild(headerRun);
+        body.AppendChild(headerParagraph);
+
+        // Content paragraph (indented)
+        var contentText = node.TryGetProperty("content", out var content)
+            ? ExtractTextFromContent(content)
+            : "";
+        if (!string.IsNullOrWhiteSpace(contentText))
+        {
+            var contentParagraph = new Paragraph();
+            contentParagraph.ParagraphProperties = new ParagraphProperties(
+                new Indentation { Left = "360" });
+            contentParagraph.AppendChild(new Run(new Text(contentText) { Space = SpaceProcessingModeValues.Preserve }));
+            body.AppendChild(contentParagraph);
+        }
     }
 
     private static void ProcessCustomBlock(Body body, JsonElement node, string blockTitle)

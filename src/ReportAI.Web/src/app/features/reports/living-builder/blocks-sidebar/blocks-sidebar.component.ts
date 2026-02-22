@@ -116,6 +116,17 @@ export class BlocksSidebarComponent {
       ],
     },
     {
+      name: 'Multimedia',
+      blocks: [
+        {
+          type: 'image',
+          label: 'Imagen',
+          description: 'Insertar desde archivo',
+          icon: '\u{1F5BC}',
+        },
+      ],
+    },
+    {
       name: 'Formato',
       blocks: [
         {

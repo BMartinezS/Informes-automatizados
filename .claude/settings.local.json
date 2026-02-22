@@ -55,7 +55,8 @@
       "Bash(tasklist:*)",
       "Bash(node -e:*)",
       "Bash(cd:*)",
-      "Bash(tail:*)"
+      "Bash(tail:*)",
+      "Bash(grep:*)"
     ]
   }
 }

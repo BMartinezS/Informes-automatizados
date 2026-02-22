@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, HostBinding, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ContextSearchResult } from '../../../../../core/services/context-search.service';
 
@@ -8,7 +8,7 @@ import { ContextSearchResult } from '../../../../../core/services/context-search
   imports: [CommonModule],
   template: `
     <div
-      class="px-2 py-2 bg-white rounded-md border text-xs transition-colors"
+      class="px-2 py-2 bg-white rounded-md border text-xs transition-colors cursor-grab active:cursor-grabbing"
       [class.border-blue-200]="result.sourceType === 'session_notes'"
       [class.border-green-200]="result.sourceType === 'objective'"
       [class.border-purple-200]="result.sourceType === 'instrument_result'"
@@ -42,17 +42,40 @@ import { ContextSearchResult } from '../../../../../core/services/context-search
 
       <!-- Insert button -->
       <button
-        (click)="insert.emit(result)"
+        (click)="insert.emit(result); $event.stopPropagation()"
         class="mt-1.5 text-[10px] text-primary-600 hover:text-primary-700 font-medium"
       >
         + Insertar
       </button>
     </div>
   `,
+  styles: [`
+    :host {
+      display: block;
+    }
+    :host[draggable="true"] {
+      cursor: grab;
+    }
+    :host[draggable="true"]:active {
+      cursor: grabbing;
+    }
+  `],
 })
 export class ContextCardComponent {
   @Input({ required: true }) result!: ContextSearchResult;
   @Output() insert = new EventEmitter<ContextSearchResult>();
+
+  @HostBinding('attr.draggable') get isDraggable(): string {
+    return 'true';
+  }
+
+  @HostListener('dragstart', ['$event'])
+  onDragStart(event: DragEvent): void {
+    event.dataTransfer?.setData('application/x-context-result', JSON.stringify(this.result));
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'copy';
+    }
+  }
 
   get sourceLabel(): string {
     const labels: Record<string, string> = {

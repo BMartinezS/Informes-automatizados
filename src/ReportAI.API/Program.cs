@@ -124,7 +124,9 @@ builder.Services.AddScoped<ISectionGenerationService, SectionGenerationService>(
 builder.Services.AddScoped<ILivingBuilderService, LivingBuilderService>();
 builder.Services.AddScoped<IInlineAiService, InlineAiService>();
 builder.Services.AddScoped<IVectorizationService, VectorizationService>();
-builder.Services.AddSingleton<ITiptapToDocxConverter, TiptapToDocxConverter>();
+builder.Services.AddHttpClient("DocxImages");
+builder.Services.AddSingleton<ITiptapToDocxConverter>(sp =>
+    new TiptapToDocxConverter(sp.GetRequiredService<IHttpClientFactory>()));
 builder.Services.AddHttpClient<ILlmClient, OpenAiChatClient>();
 
 // Pipeline steps (registered as IEnumerable<IPipelineStep>)

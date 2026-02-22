@@ -54,6 +54,18 @@ export interface SessionSummary {
   notes: string | null;
   instruments: InstrumentSummary[];
   objectives: ObjectiveProgressSummary[];
+  attachments: AttachmentSummary[];
+}
+
+export interface AttachmentSummary {
+  id: string;
+  fileName: string;
+  fileType: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  description: string | null;
+  url: string | null;
+  createdAt: string;
 }
 
 export interface InstrumentSummary {

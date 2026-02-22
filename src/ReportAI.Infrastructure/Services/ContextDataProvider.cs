@@ -111,6 +111,41 @@ public class ContextDataProvider : IContextDataProvider
             })
             .ToListAsync(ct);
 
+        // Get previous instrument results for the same instruments applied in this session
+        var previousInstrumentResults = new List<object>();
+        if (instrumentsApplied != null && report.SessionId.HasValue)
+        {
+            var currentSessionInstrumentIds = await _db.SessionInstruments.IgnoreQueryFilters()
+                .Where(si => si.SessionId == report.SessionId.Value)
+                .Select(si => si.InstrumentId)
+                .Distinct()
+                .ToListAsync(ct);
+
+            foreach (var instrumentId in currentSessionInstrumentIds)
+            {
+                var previousResults = await _db.SessionInstruments.IgnoreQueryFilters()
+                    .Where(si => si.PatientId == report.PatientId
+                        && si.InstrumentId == instrumentId
+                        && si.SessionId != report.SessionId.Value)
+                    .Include(si => si.Session)
+                    .Include(si => si.Instrument)
+                    .OrderByDescending(si => si.Session.SessionDate)
+                    .Take(5)
+                    .Select(si => new
+                    {
+                        session_number = si.Session.SessionNumber,
+                        session_date = si.Session.SessionDate.ToString("yyyy-MM-dd"),
+                        instrument_name = si.Instrument.Name,
+                        scores = si.Scores != null
+                            ? JsonSerializer.Deserialize<object>(si.Scores.RootElement.GetRawText())
+                            : null
+                    })
+                    .ToListAsync(ct);
+
+                previousInstrumentResults.AddRange(previousResults);
+            }
+        }
+
         // Get professional writing preferences
         var professional = await _db.Professionals.IgnoreQueryFilters()
             .FirstOrDefaultAsync(p => p.Id == report.ProfessionalId, ct);
@@ -131,7 +166,7 @@ public class ContextDataProvider : IContextDataProvider
             objectives_worked = objectivesWorked ?? Array.Empty<object>(),
             instruments_applied = instrumentsApplied ?? Array.Empty<object>(),
             previous_sessions = previousSessions,
-            previous_instrument_results = Array.Empty<object>(), // Will be enriched with RAG in Phase 9
+            previous_instrument_results = previousInstrumentResults,
             active_objectives = activeObjectives,
             template_sections = templateSections,
             writing_preferences = writingPreferences,

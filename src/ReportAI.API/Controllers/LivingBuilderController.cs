@@ -90,6 +90,44 @@ public class LivingBuilderController : ControllerBase
         return Ok(new ApiResponse<FinalizeBuilderResult>(result));
     }
 
+    /// <summary>
+    /// Upload an image for the living builder editor (max 5MB).
+    /// Returns a presigned URL for display.
+    /// </summary>
+    [HttpPost("reports/{id:guid}/living/upload-image")]
+    [RequestSizeLimit(6_000_000)]
+    public async Task<ActionResult<ApiResponse<UploadImageResult>>> UploadImage(
+        Guid id,
+        IFormFile file,
+        CancellationToken ct)
+    {
+        if (file == null || file.Length == 0)
+            return BadRequest(new ApiResponse<UploadImageResult>(null, "Archivo es requerido."));
+
+        if (file.Length > 5 * 1024 * 1024)
+            return BadRequest(new ApiResponse<UploadImageResult>(null, "La imagen excede 5MB."));
+
+        var allowedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "image/jpeg", "image/png", "image/webp"
+        };
+
+        if (!allowedTypes.Contains(file.ContentType))
+            return BadRequest(new ApiResponse<UploadImageResult>(null, "Solo se permiten JPG, PNG o WebP."));
+
+        var tenantId = _tenantContext.TenantId;
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        var storageKey = $"editor-images/{tenantId}/{id}/{Guid.NewGuid()}{ext}";
+
+        await using var stream = file.OpenReadStream();
+        var storageService = HttpContext.RequestServices.GetRequiredService<IStorageService>();
+        await storageService.UploadAsync("attachments", storageKey, stream, file.ContentType, ct);
+
+        var url = await storageService.GetPresignedUrlAsync("attachments", storageKey, TimeSpan.FromDays(7), ct);
+
+        return Ok(new ApiResponse<UploadImageResult>(new UploadImageResult(url)));
+    }
+
     // --- Context search ---
 
     /// <summary>

@@ -51,7 +51,8 @@ public record SessionSummary(
     string InputMode,
     string? Notes,
     InstrumentSummary[] Instruments,
-    ObjectiveProgressSummary[] Objectives
+    ObjectiveProgressSummary[] Objectives,
+    AttachmentSummary[] Attachments
 );
 
 public record InstrumentSummary(

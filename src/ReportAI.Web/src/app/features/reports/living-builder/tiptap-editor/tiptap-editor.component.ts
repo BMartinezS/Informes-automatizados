@@ -7,8 +7,11 @@ import {
   OnDestroy,
   OnChanges,
   SimpleChanges,
+  ViewChild,
+  ElementRef,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { NgxTiptapModule } from 'ngx-tiptap';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -21,18 +24,25 @@ import TableHeader from '@tiptap/extension-table-header';
 import HorizontalRule from '@tiptap/extension-horizontal-rule';
 import Highlight from '@tiptap/extension-highlight';
 import TextAlign from '@tiptap/extension-text-align';
-import { Subject } from 'rxjs';
-import { debounceTime, takeUntil } from 'rxjs/operators';
+import Image from '@tiptap/extension-image';
+import { Subject, Subscription } from 'rxjs';
+import { debounceTime, filter, switchMap, takeUntil, catchError } from 'rxjs/operators';
+import { of } from 'rxjs';
+import { environment } from '../../../../../environments/environment';
+import { ApiResponse } from '../../../../core/services/patient.service';
 import { PatientDataCard } from './extensions/patient-data-card.extension';
 import { InstrumentTable } from './extensions/instrument-table.extension';
 import { ObjectiveSummary } from './extensions/objective-summary.extension';
 import { AiParagraph } from './extensions/ai-paragraph.extension';
 import { PageBreak } from './extensions/page-break.extension';
+import { GhostText, setGhostText } from './extensions/ghost-text.extension';
+import { SessionReference } from './extensions/session-reference.extension';
+import { AiToolbarComponent, AiActionEvent } from './ai-toolbar/ai-toolbar.component';
 
 @Component({
   selector: 'app-tiptap-editor',
   standalone: true,
-  imports: [CommonModule, NgxTiptapModule],
+  imports: [CommonModule, NgxTiptapModule, AiToolbarComponent],
   template: `
     @if (editor) {
       <!-- Formatting toolbar -->
@@ -198,6 +208,27 @@ import { PageBreak } from './extensions/page-break.extension';
           </svg>
         </button>
 
+        <!-- Image upload -->
+        <button
+          type="button"
+          (click)="imageFileInput.click()"
+          class="p-1.5 rounded hover:bg-gray-200 text-gray-600 transition-colors"
+          title="Insertar imagen"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+        </button>
+        <input
+          #imageFileInput
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          (change)="onImageSelected($event)"
+          class="hidden"
+        />
+
         <!-- Separator -->
         <div class="w-px h-5 bg-gray-300 mx-1"></div>
 
@@ -258,6 +289,15 @@ import { PageBreak } from './extensions/page-break.extension';
         (drop)="onDrop($event)"
         class="prose prose-sm max-w-none bg-white p-6 min-h-[400px] focus:outline-none overflow-y-auto"
       ></div>
+
+      <!-- AI Toolbar (bubble menu on text selection) -->
+      @if (reportId) {
+        <app-ai-toolbar
+          [editor]="editor"
+          [reportId]="reportId"
+          (aiAction)="handleAiAction($event)"
+        />
+      }
     }
   `,
   styles: [`
@@ -364,10 +404,27 @@ import { PageBreak } from './extensions/page-break.extension';
       border-top: 2px solid #e5e7eb;
       margin: 1.5rem 0;
     }
+
+    /* Ghost text suggestion */
+    :host ::ng-deep .ghost-text-suggestion {
+      color: #9ca3af;
+      font-style: italic;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    /* Editor images */
+    :host ::ng-deep .tiptap .editor-image {
+      max-width: 100%;
+      height: auto;
+      border-radius: 0.25rem;
+      margin: 0.75rem 0;
+    }
   `],
 })
 export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
   @Input() initialContent: any = null;
+  @Input() reportId: string = '';
 
   @Output() contentChange = new EventEmitter<{ json: any; text: string }>();
   @Output() selectionChange = new EventEmitter<{
@@ -377,10 +434,17 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
   }>();
   @Output() blockDrop = new EventEmitter<{ type: string }>();
 
+  @ViewChild('imageFileInput') imageFileInput!: ElementRef<HTMLInputElement>;
+
   editor!: Editor;
 
   private destroy$ = new Subject<void>();
   private contentUpdate$ = new Subject<void>();
+  private autocomplete$ = new Subject<string>();
+  private pendingSuggestion: string | null = null;
+  private readonly apiUrl = environment.apiUrl;
+
+  constructor(private http: HttpClient) {}
 
   ngOnInit(): void {
     this.editor = new Editor({
@@ -415,6 +479,18 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
         ObjectiveSummary,
         AiParagraph,
         PageBreak,
+        SessionReference,
+        Image.configure({
+          inline: false,
+          allowBase64: false,
+          HTMLAttributes: {
+            class: 'editor-image',
+          },
+        }),
+        GhostText.configure({
+          onAccept: () => this.acceptGhostText(),
+          onDismiss: () => { this.pendingSuggestion = null; },
+        }),
       ],
       content: this.initialContent || '',
       editorProps: {
@@ -424,6 +500,7 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
       },
       onUpdate: () => {
         this.contentUpdate$.next();
+        this.emitAutocompleteText();
       },
       onSelectionUpdate: ({ editor }) => {
         const { from, to, empty } = editor.state.selection;
@@ -440,6 +517,27 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
             json: this.editor.getJSON(),
             text: this.editor.getText(),
           });
+        }
+      });
+
+    // Ghost text autocomplete pipeline
+    this.autocomplete$
+      .pipe(
+        debounceTime(2500),
+        filter(text => text.trim().length > 20),
+        filter(() => !!this.reportId),
+        switchMap(textBeforeCursor =>
+          this.http.post<ApiResponse<{ suggestion: string }>>(
+            `${this.apiUrl}/reports/${this.reportId}/ai/complete`,
+            { textBeforeCursor }
+          ).pipe(catchError(() => of(null)))
+        ),
+        takeUntil(this.destroy$),
+      )
+      .subscribe(res => {
+        if (res?.data?.suggestion && this.editor) {
+          this.pendingSuggestion = res.data.suggestion;
+          setGhostText(this.editor, this.pendingSuggestion);
         }
       });
   }
@@ -470,7 +568,11 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   onDragOver(event: DragEvent): void {
-    if (event.dataTransfer?.types.includes('application/x-block-type')) {
+    if (
+      event.dataTransfer?.types.includes('application/x-block-type') ||
+      event.dataTransfer?.types.includes('application/x-context-result') ||
+      event.dataTransfer?.types.includes('application/x-image-url')
+    ) {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
     }
@@ -481,7 +583,93 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
     if (blockType) {
       event.preventDefault();
       this.blockDrop.emit({ type: blockType });
+      return;
     }
+
+    const imageUrl = event.dataTransfer?.getData('application/x-image-url');
+    if (imageUrl) {
+      event.preventDefault();
+      this.editor?.chain().focus().setImage({ src: imageUrl }).run();
+      return;
+    }
+
+    const contextJson = event.dataTransfer?.getData('application/x-context-result');
+    if (contextJson) {
+      event.preventDefault();
+      try {
+        const result = JSON.parse(contextJson);
+        this.insertContextAsReference(result);
+      } catch {
+        // Ignore malformed data
+      }
+    }
+  }
+
+  private insertContextAsReference(result: any): void {
+    if (!this.editor) return;
+    this.editor.chain().focus().insertContent({
+      type: 'sessionReference',
+      attrs: {
+        sourceType: result.sourceType || 'session_notes',
+        sessionDate: result.sessionDate || null,
+        sessionNumber: result.sessionNumber || null,
+        instrumentName: result.instrumentName || null,
+      },
+      content: [{ type: 'text', text: result.contentText || '' }],
+    }).run();
+  }
+
+  private emitAutocompleteText(): void {
+    if (!this.editor || !this.reportId) return;
+    const { from, empty } = this.editor.state.selection;
+    if (!empty) return;
+    // Extract ~200 chars before cursor
+    const start = Math.max(0, from - 200);
+    const textBeforeCursor = this.editor.state.doc.textBetween(start, from, ' ');
+    this.autocomplete$.next(textBeforeCursor);
+  }
+
+  private acceptGhostText(): void {
+    if (this.pendingSuggestion && this.editor) {
+      this.editor.chain().focus().insertContent(this.pendingSuggestion).run();
+      this.pendingSuggestion = null;
+    }
+  }
+
+  handleAiAction(event: AiActionEvent): void {
+    if (!this.editor) return;
+    const { from, to } = this.editor.state.selection;
+    this.editor.chain().focus().deleteRange({ from, to }).insertContentAt(from, event.result).run();
+  }
+
+  onImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if (!file || !this.editor || !this.reportId) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    this.http.post<ApiResponse<{ url: string }>>(
+      `${this.apiUrl}/reports/${this.reportId}/living/upload-image`,
+      formData
+    ).subscribe({
+      next: (res) => {
+        if (res?.data?.url) {
+          this.editor.chain().focus().setImage({ src: res.data.url, alt: file.name }).run();
+        }
+      },
+    });
+
+    // Reset input so same file can be re-selected
+    input.value = '';
+  }
+
+  /**
+   * Triggers the hidden file input for image upload.
+   */
+  triggerImageUpload(): void {
+    this.imageFileInput?.nativeElement?.click();
   }
 
   /**

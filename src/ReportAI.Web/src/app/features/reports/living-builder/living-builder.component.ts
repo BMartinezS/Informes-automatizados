@@ -1,8 +1,9 @@
-import { Component, OnInit, OnDestroy, ViewChild, signal, computed, AfterViewInit } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, signal, computed } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LivingBuilderService, DocumentContentDto } from '../../../core/services/living-builder.service';
 import { ApiResponse } from '../../../core/services/patient.service';
 import { BuilderContextDto, FinalizeBuilderResult } from '../../../core/services/report-builder.service';
+import { ContextSearchResult } from '../../../core/services/context-search.service';
 import { TiptapEditorComponent } from './tiptap-editor/tiptap-editor.component';
 import { BlocksSidebarComponent, BlockInsertEvent } from './blocks-sidebar/blocks-sidebar.component';
 import { SmartContextPanelComponent } from './smart-context-panel/smart-context-panel.component';
@@ -95,6 +96,7 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
           <main class="w-3/5 flex flex-col min-h-0">
             <app-tiptap-editor
               [initialContent]="livingBuilder.editorContent()"
+              [reportId]="livingBuilder.reportId() || ''"
               (contentChange)="handleContentChange($event)"
               (blockDrop)="handleBlockInsert($event)"
             />
@@ -104,6 +106,9 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
           <aside class="w-1/5 flex-shrink-0 border-l border-gray-200 bg-white overflow-y-auto">
             <app-smart-context-panel
               [context]="livingBuilder.builderContext()"
+              [editorText]="editorText()"
+              [patientId]="patientId()"
+              (insertContext)="handleInsertContext($event)"
             />
           </aside>
         </div>
@@ -124,6 +129,12 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
 
   finalizing = signal(false);
   errorMsg = signal<string | null>(null);
+  editorText = signal('');
+
+  patientId = computed(() => {
+    const ctx = this.livingBuilder.builderContext();
+    return ctx?.patient?.id || '';
+  });
 
   private readonly reportTypeLabels: Record<string, string> = {
     neuropsychological_evaluation: 'Evaluacion neuropsicologica',
@@ -182,10 +193,31 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
 
   handleContentChange(event: { json: any; text: string }): void {
     this.livingBuilder.triggerAutosave(event.json, event.text);
+    this.editorText.set(event.text);
+  }
+
+  handleInsertContext(result: ContextSearchResult): void {
+    if (!this.tiptapEditor) return;
+    this.tiptapEditor.insertContent({
+      type: 'sessionReference',
+      attrs: {
+        sourceType: result.sourceType || 'session_notes',
+        sessionDate: result.sessionDate || null,
+        sessionNumber: (result as any).sessionNumber || null,
+        instrumentName: result.instrumentName || null,
+      },
+      content: [{ type: 'text', text: result.contentText }],
+    });
   }
 
   handleBlockInsert(block: BlockInsertEvent): void {
     if (!this.tiptapEditor) return;
+
+    // Special case: image block triggers file picker in the editor
+    if (block.type === 'image') {
+      this.tiptapEditor.triggerImageUpload();
+      return;
+    }
 
     const ctx = this.livingBuilder.builderContext();
     const content = this.mapBlockToContent(block.type, ctx);

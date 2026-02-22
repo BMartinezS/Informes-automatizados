@@ -18,4 +18,5 @@ public class Session : SoftDeletableEntity
     public Professional Professional { get; set; } = null!;
     public ICollection<SessionObjective> SessionObjectives { get; set; } = new List<SessionObjective>();
     public ICollection<SessionInstrument> SessionInstruments { get; set; } = new List<SessionInstrument>();
+    public ICollection<SessionAttachment> Attachments { get; set; } = new List<SessionAttachment>();
 }
