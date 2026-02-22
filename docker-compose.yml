@@ -1,0 +1,129 @@
+# docker-compose.yml — Desarrollo Local
+
+services:
+
+  # ── Base de Datos ──────────────────────────────────────────
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: reportai-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reportai
+      POSTGRES_PASSWORD: dev_password
+      POSTGRES_DB: reportai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-extensions.sql:/docker-entrypoint-initdb.d/01-extensions.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reportai"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ──────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: reportai-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── MinIO (S3 compatible) ──────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: reportai-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"   # API
+      - "9001:9001"   # Console
+    volumes:
+      - miniodata:/data
+
+  # ── Backend (.NET 8 API) ───────────────────────────────────
+  api:
+    build:
+      context: ./src
+      dockerfile: ReportAI.API/Dockerfile
+    container_name: reportai-api
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:5000
+      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=reportai;Username=reportai;Password=dev_password
+      - Redis__ConnectionString=redis:6379
+      - Minio__Endpoint=minio:9000
+      - Minio__AccessKey=minioadmin
+      - Minio__SecretKey=minioadmin
+      - Minio__UseSSL=false
+      - OpenAI__ApiKey=${OPENAI_API_KEY}
+      - Encryption__MasterKey=${ENCRYPTION_MASTER_KEY:-dGhpcyBpcyBhIGRldmVsb3BtZW50IG9ubHkga2V5IQ==}
+      - Jwt__Secret=${JWT_SECRET:-this-is-a-dev-jwt-secret-min-32-chars!!}
+      - Jwt__Issuer=reportai
+      - Jwt__Audience=reportai-web
+    ports:
+      - "5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+
+  # ── Seed de datos de demo ──────────────────────────────────
+  seed:
+    image: pgvector/pgvector:pg16
+    container_name: reportai-seed
+    depends_on:
+      api:
+        condition: service_started
+    volumes:
+      - ./scripts:/scripts
+    # Wait for API to run migrations, then seed
+    entrypoint: >
+      bash -c "
+        echo 'Esperando que la API aplique migraciones...'
+        sleep 15
+        for f in /scripts/seed-instruments.sql /scripts/seed-dictionary.sql /scripts/seed-demo.sql; do
+          if [ -f $$f ]; then
+            echo \"Ejecutando $$f...\"
+            PGPASSWORD=dev_password psql -h db -U reportai -d reportai -f $$f || true
+          fi
+        done
+        echo 'Seed completado.'
+      "
+    restart: "no"
+
+  # ── Frontend (Angular Dev Server) ──────────────────────────
+  web:
+    build:
+      context: ./src/ReportAI.Web
+      dockerfile: Dockerfile.dev
+    container_name: reportai-web
+    restart: unless-stopped
+    environment:
+      - API_URL=http://api:5000
+    ports:
+      - "4200:4200"
+    depends_on:
+      - api
+    volumes:
+      - ./src/ReportAI.Web/src:/app/src  # Hot reload
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

@@ -1,0 +1,148 @@
+import { Component, OnInit, signal } from '@angular/core';
+import { SlicePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { PatientService, PatientListDto } from '../../../core/services/patient.service';
+import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+import { SearchInputComponent } from '../../../shared/components/search-input/search-input.component';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
+
+@Component({
+  selector: 'app-patient-list',
+  standalone: true,
+  imports: [SlicePipe, RouterLink, PaginationComponent, SearchInputComponent, StatusBadgeComponent],
+  template: `
+    <div class="p-8">
+      <div class="flex justify-between items-center mb-6">
+        <h1 class="text-2xl font-bold text-gray-900">Pacientes</h1>
+        <a routerLink="new"
+           class="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors">
+          Nuevo paciente
+        </a>
+      </div>
+
+      <!-- Filters -->
+      <div class="flex gap-4 mb-6">
+        <div class="flex-1">
+          <app-search-input (searchChange)="onSearch($event)" />
+        </div>
+        <select (change)="onStatusFilter($event)"
+                class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-primary-500 focus:border-primary-500">
+          <option value="">Todos los estados</option>
+          <option value="active">Activos</option>
+          <option value="discharged">Alta</option>
+          <option value="on_hold">En pausa</option>
+        </select>
+      </div>
+
+      <!-- Table -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        @if (loading()) {
+          <div class="p-12 text-center">
+            <svg class="animate-spin h-6 w-6 mx-auto mb-2 text-primary-600" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            </svg>
+            <p class="text-gray-500 text-sm">Cargando pacientes...</p>
+          </div>
+        } @else if (patients().length === 0) {
+          <div class="p-12 text-center">
+            <svg class="mx-auto h-12 w-12 text-gray-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+            <p class="text-gray-500 text-sm font-medium">No hay pacientes registrados</p>
+            <p class="text-gray-400 text-xs mt-1 mb-3">Comienza agregando tu primer paciente.</p>
+            <a routerLink="new" class="inline-flex items-center px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors">
+              Crear primer paciente
+            </a>
+          </div>
+        } @else {
+          <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Código</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nombre</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Diagnóstico</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Estado</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ingreso</th>
+                <th class="px-6 py-3"></th>
+              </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200">
+              @for (patient of patients(); track patient.id) {
+                <tr class="hover:bg-gray-50">
+                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{{ patient.code }}</td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    {{ patient.name || patient.initials || '-' }}
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ patient.diagnosisPrimary || '-' }}</td>
+                  <td class="px-6 py-4 whitespace-nowrap">
+                    <app-status-badge [status]="patient.status" />
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {{ patient.intakeDate ? (patient.intakeDate | slice:0:10) : '-' }}
+                  </td>
+                  <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                    <a [routerLink]="[patient.id]" class="text-primary-600 hover:text-primary-900">Ver</a>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+
+          <app-pagination
+            [page]="page()"
+            [pageSize]="pageSize()"
+            [total]="total()"
+            (pageChange)="onPageChange($event)" />
+        }
+      </div>
+    </div>
+  `,
+})
+export class PatientListComponent implements OnInit {
+  patients = signal<PatientListDto[]>([]);
+  page = signal(1);
+  pageSize = signal(20);
+  total = signal(0);
+  loading = signal(false);
+
+  private search = '';
+  private statusFilter = '';
+
+  constructor(private patientService: PatientService) {}
+
+  ngOnInit(): void {
+    this.loadPatients();
+  }
+
+  onSearch(value: string): void {
+    this.search = value;
+    this.page.set(1);
+    this.loadPatients();
+  }
+
+  onStatusFilter(event: Event): void {
+    this.statusFilter = (event.target as HTMLSelectElement).value;
+    this.page.set(1);
+    this.loadPatients();
+  }
+
+  onPageChange(newPage: number): void {
+    this.page.set(newPage);
+    this.loadPatients();
+  }
+
+  private loadPatients(): void {
+    this.loading.set(true);
+    this.patientService
+      .getPatients(this.page(), this.pageSize(), this.search, this.statusFilter)
+      .subscribe({
+        next: (res) => {
+          this.patients.set(res.data);
+          this.total.set(res.total);
+          this.loading.set(false);
+        },
+        error: () => this.loading.set(false),
+      });
+  }
+}

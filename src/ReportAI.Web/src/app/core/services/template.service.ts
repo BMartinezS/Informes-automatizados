@@ -1,0 +1,90 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+
+export interface TemplateListDto {
+  id: string;
+  name: string;
+  reportType: string;
+  specialtyTags: string[];
+  version: number;
+  isCurrent: boolean;
+  active: boolean;
+}
+
+export interface TemplateSection {
+  key: string;
+  title: string;
+  required: boolean;
+  ai_generated: boolean;
+  requires_confirmation: boolean;
+  prompt_hint: string | null;
+}
+
+export interface TemplateDetailDto {
+  id: string;
+  name: string;
+  reportType: string;
+  specialtyTags: string[];
+  version: number;
+  isCurrent: boolean;
+  sections: { sections: TemplateSection[] };
+  docxTemplateUrl: string | null;
+  active: boolean;
+}
+
+export interface CreateTemplateDto {
+  name: string;
+  reportType: string;
+  specialtyTags: string[];
+  sections: { sections: TemplateSection[] };
+}
+
+export interface UpdateTemplateDto {
+  name?: string;
+  reportType?: string;
+  specialtyTags?: string[];
+  sections?: { sections: TemplateSection[] };
+  active?: boolean;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  error: string | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class TemplateService {
+  private readonly apiUrl = `${environment.apiUrl}/templates`;
+
+  constructor(private http: HttpClient) {}
+
+  getTemplates(reportType?: string, specialty?: string): Observable<ApiResponse<TemplateListDto[]>> {
+    let params = new HttpParams();
+    if (reportType) params = params.set('reportType', reportType);
+    if (specialty) params = params.set('specialty', specialty);
+
+    return this.http.get<ApiResponse<TemplateListDto[]>>(this.apiUrl, { params });
+  }
+
+  getTemplate(id: string): Observable<ApiResponse<TemplateDetailDto>> {
+    return this.http.get<ApiResponse<TemplateDetailDto>>(`${this.apiUrl}/${id}`);
+  }
+
+  createTemplate(dto: CreateTemplateDto): Observable<ApiResponse<TemplateDetailDto>> {
+    return this.http.post<ApiResponse<TemplateDetailDto>>(this.apiUrl, dto);
+  }
+
+  updateTemplate(id: string, dto: UpdateTemplateDto): Observable<ApiResponse<TemplateDetailDto>> {
+    return this.http.put<ApiResponse<TemplateDetailDto>>(`${this.apiUrl}/${id}`, dto);
+  }
+
+  deleteTemplate(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/${id}`);
+  }
+
+  duplicateTemplate(id: string): Observable<ApiResponse<TemplateDetailDto>> {
+    return this.http.post<ApiResponse<TemplateDetailDto>>(`${this.apiUrl}/${id}/duplicate`, {});
+  }
+}

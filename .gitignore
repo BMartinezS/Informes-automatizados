@@ -1,0 +1,51 @@
+# .gitignore
+
+# ── .NET ──────────────────────────────────
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+bld/
+[Ll]og/
+[Ll]ogs/
+
+# ── Angular / Node ────────────────────────
+node_modules/
+dist/
+.angular/
+.cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── Environment ───────────────────────────
+.env
+.env.local
+.env.production
+appsettings.Development.json
+appsettings.Production.json
+
+# ── IDE ───────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ── Docker ────────────────────────────────
+docker-compose.override.yml
+
+# ── Uploads y generados ──────────────────
+uploads/
+exports/
+*.docx
+*.pdf
+!docs/**/*.pdf
