@@ -9,6 +9,13 @@ export const TEMPLATES_ROUTES: Routes = [
       ),
   },
   {
+    path: 'gallery',
+    loadComponent: () =>
+      import('./template-gallery/template-gallery.component').then(
+        (m) => m.TemplateGalleryComponent
+      ),
+  },
+  {
     path: 'new',
     loadComponent: () =>
       import('./template-form/template-form.component').then(

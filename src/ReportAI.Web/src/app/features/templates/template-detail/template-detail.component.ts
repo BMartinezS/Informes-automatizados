@@ -27,6 +27,11 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
                 </svg>
               </a>
               <h1 class="text-2xl font-bold text-gray-900">{{ t.name }}</h1>
+              @if (t.isSystemTemplate) {
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
+                  Sistema
+                </span>
+              }
               <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                     [class.bg-green-100]="t.active"
                     [class.text-green-800]="t.active"
@@ -35,6 +40,9 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
                 {{ t.active ? 'Activa' : 'Inactiva' }}
               </span>
             </div>
+            @if (t.description) {
+              <p class="text-sm text-gray-600 mt-2 max-w-2xl">{{ t.description }}</p>
+            }
             <div class="flex items-center gap-3 mt-2">
               <span class="text-sm text-gray-500">{{ getTypeLabel(t.reportType) }}</span>
               <span class="text-sm text-gray-400">v{{ t.version }}</span>
@@ -46,16 +54,41 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
             </div>
           </div>
           <div class="flex gap-2">
-            <a [routerLink]="['/templates', t.id, 'edit']"
-               class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
-              Editar
-            </a>
+            @if (t.isSystemTemplate) {
+              <button (click)="onCustomize()"
+                      class="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700">
+                Personalizar
+              </button>
+            } @else {
+              <a [routerLink]="['/templates', t.id, 'edit']"
+                 class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
+                Editar
+              </a>
+            }
             <button (click)="onDuplicate()"
                     class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
               Duplicar
             </button>
           </div>
         </div>
+
+        <!-- Example preview -->
+        @if (t.examplePreview) {
+          <div class="bg-white rounded-lg shadow mb-6">
+            <button (click)="previewOpen.set(!previewOpen())"
+                    class="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-gray-50 transition-colors">
+              <h2 class="text-sm font-semibold text-gray-700">Vista previa de ejemplo</h2>
+              <svg class="h-5 w-5 text-gray-400 transition-transform" [class.rotate-180]="previewOpen()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+              </svg>
+            </button>
+            @if (previewOpen()) {
+              <div class="px-6 pb-4 border-t border-gray-100">
+                <p class="text-sm text-gray-600 whitespace-pre-line mt-3">{{ t.examplePreview }}</p>
+              </div>
+            }
+          </div>
+        }
 
         <!-- Secciones -->
         <div class="bg-white rounded-lg shadow overflow-hidden">
@@ -67,19 +100,16 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
               <thead class="bg-gray-50">
                 <tr>
                   <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">#</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Key</th>
                   <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Titulo</th>
                   <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Requerida</th>
                   <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">IA</th>
                   <th class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">Confirmacion</th>
-                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Prompt hint</th>
                 </tr>
               </thead>
               <tbody class="bg-white divide-y divide-gray-200">
                 @for (section of t.sections.sections; track section.key; let i = $index) {
                   <tr class="hover:bg-gray-50">
                     <td class="px-6 py-4 text-sm text-gray-400">{{ i + 1 }}</td>
-                    <td class="px-6 py-4 text-sm font-mono text-gray-900">{{ section.key }}</td>
                     <td class="px-6 py-4 text-sm text-gray-900">{{ section.title }}</td>
                     <td class="px-6 py-4 text-center text-sm">
                       <span [class.text-green-600]="section.required" [class.text-gray-400]="!section.required">
@@ -95,9 +125,6 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
                       <span [class.text-amber-600]="section.requires_confirmation" [class.text-gray-400]="!section.requires_confirmation">
                         {{ section.requires_confirmation ? 'Si' : 'No' }}
                       </span>
-                    </td>
-                    <td class="px-6 py-4 text-sm text-gray-500 max-w-xs truncate">
-                      {{ section.prompt_hint || '-' }}
                     </td>
                   </tr>
                 }
@@ -117,6 +144,7 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
 })
 export class TemplateDetailComponent implements OnInit {
   template = signal<TemplateDetailDto | null>(null);
+  previewOpen = signal(false);
 
   constructor(
     private route: ActivatedRoute,
@@ -145,6 +173,14 @@ export class TemplateDetailComponent implements OnInit {
     const t = this.template();
     if (!t) return;
     this.templateService.duplicateTemplate(t.id).subscribe({
+      next: (res) => this.router.navigate(['/templates', res.data.id]),
+    });
+  }
+
+  onCustomize(): void {
+    const t = this.template();
+    if (!t) return;
+    this.templateService.customizeTemplate(t.id).subscribe({
       next: (res) => this.router.navigate(['/templates', res.data.id]),
     });
   }

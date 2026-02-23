@@ -34,12 +34,12 @@ export const SessionReference = Node.create<SessionReferenceOptions>({
       sourceType: {
         default: 'session_notes',
         parseHTML: (el) => el.getAttribute('data-source-type'),
-        renderHTML: (attrs) => ({ 'data-source-type': attrs.sourceType }),
+        renderHTML: (attrs) => ({ 'data-source-type': attrs['sourceType'] }),
       },
       sessionDate: {
         default: null,
         parseHTML: (el) => el.getAttribute('data-session-date'),
-        renderHTML: (attrs) => attrs.sessionDate ? { 'data-session-date': attrs.sessionDate } : {},
+        renderHTML: (attrs) => attrs['sessionDate'] ? { 'data-session-date': attrs['sessionDate'] } : {},
       },
       sessionNumber: {
         default: null,
@@ -47,12 +47,12 @@ export const SessionReference = Node.create<SessionReferenceOptions>({
           const val = el.getAttribute('data-session-number');
           return val ? parseInt(val, 10) : null;
         },
-        renderHTML: (attrs) => attrs.sessionNumber != null ? { 'data-session-number': String(attrs.sessionNumber) } : {},
+        renderHTML: (attrs) => attrs['sessionNumber'] != null ? { 'data-session-number': String(attrs['sessionNumber']) } : {},
       },
       instrumentName: {
         default: null,
         parseHTML: (el) => el.getAttribute('data-instrument-name'),
-        renderHTML: (attrs) => attrs.instrumentName ? { 'data-instrument-name': attrs.instrumentName } : {},
+        renderHTML: (attrs) => attrs['instrumentName'] ? { 'data-instrument-name': attrs['instrumentName'] } : {},
       },
     };
   },

@@ -21,4 +21,7 @@ public interface ITemplateService
     Task<TemplateDetailDto> UpdateTemplateAsync(Guid id, UpdateTemplateDto dto);
     Task DeleteTemplateAsync(Guid id);
     Task<TemplateDetailDto> DuplicateTemplateAsync(Guid id);
+    Task<IReadOnlyList<TemplateListDto>> GetSystemTemplatesAsync();
+    Task<TemplateDetailDto> CustomizeSystemTemplateAsync(Guid systemTemplateId);
+    Task<TemplateDetailDto> ResetToSystemTemplateAsync(Guid customTemplateId);
 }

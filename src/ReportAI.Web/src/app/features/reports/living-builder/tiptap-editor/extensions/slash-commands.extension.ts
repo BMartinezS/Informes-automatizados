@@ -17,6 +17,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { type: 'aiParagraph', label: 'ia-generar', description: 'Genera parrafo con IA', icon: '\u2728' },
   { type: 'horizontalRule', label: 'separador', description: 'Inserta linea horizontal', icon: '\u2500' },
   { type: 'pageBreak', label: 'salto-pagina', description: 'Inserta salto de pagina', icon: '\u{1F4C4}' },
+  { type: 'heading2', label: 'encabezado', description: 'Inserta encabezado nivel 2', icon: '\u{1F524}' },
+  { type: 'bulletList', label: 'lista', description: 'Inserta lista con vinetas', icon: '\u{1F4CB}' },
+  { type: 'table3x3', label: 'tabla', description: 'Inserta tabla 3x3', icon: '\u{1F5C2}' },
+  { type: 'sessionReference', label: 'referencia-sesion', description: 'Referencia a sesion del contexto', icon: '\u{1F4C5}' },
+  { type: 'rubricBlock', label: 'rubrica', description: 'Inserta rubrica de instrumento', icon: '\u{1F4D0}' },
 ];
 
 /**

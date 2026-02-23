@@ -52,12 +52,19 @@ import { NotificationDropdownComponent } from '../notification-dropdown/notifica
             </svg>
             Informes
           </a>
-          <a routerLink="/templates" routerLinkActive="bg-primary-50 text-primary-700" (click)="closeSidebarOnMobile()"
+          <a routerLink="/templates" routerLinkActive="bg-primary-50 text-primary-700" [routerLinkActiveOptions]="{ exact: true }" (click)="closeSidebarOnMobile()"
              class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/>
             </svg>
             Plantillas
+          </a>
+          <a routerLink="/templates/gallery" routerLinkActive="bg-primary-50 text-primary-700" (click)="closeSidebarOnMobile()"
+             class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+            Tipos de informe
           </a>
           @if (authService.currentUser()?.role === 'admin' || authService.currentUser()?.role === 'clinical_director') {
             <a routerLink="/admin" routerLinkActive="bg-primary-50 text-primary-700" (click)="closeSidebarOnMobile()"

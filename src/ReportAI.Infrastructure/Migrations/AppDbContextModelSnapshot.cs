@@ -1174,6 +1174,78 @@ namespace ReportAI.Infrastructure.Migrations
                     b.ToTable("sessions", (string)null);
                 });
 
+            modelBuilder.Entity("ReportAI.Core.Entities.SessionAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_size_bytes");
+
+                    b.Property<string>("FileType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("other")
+                        .HasColumnName("file_type");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("mime_type");
+
+                    b.Property<Guid>("ProfessionalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("professional_id");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("storage_key");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfessionalId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("SessionId", "CreatedAt");
+
+                    b.ToTable("session_attachments", (string)null);
+                });
+
             modelBuilder.Entity("ReportAI.Core.Entities.SessionInstrument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1345,6 +1417,10 @@ namespace ReportAI.Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("active");
 
+                    b.Property<JsonDocument>("AutoSelectRules")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("auto_select_rules");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -1355,16 +1431,32 @@ namespace ReportAI.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
                     b.Property<string>("DocxTemplateUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("docx_template_url");
+
+                    b.Property<string>("ExamplePreview")
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)")
+                        .HasColumnName("example_preview");
 
                     b.Property<bool>("IsCurrent")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("is_current");
+
+                    b.Property<bool>("IsSystemTemplate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_system_template");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1403,6 +1495,9 @@ namespace ReportAI.Infrastructure.Migrations
                         .HasColumnName("version");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IsSystemTemplate")
+                        .HasFilter("is_system_template = TRUE");
 
                     b.HasIndex("ParentTemplateId");
 
@@ -1699,6 +1794,25 @@ namespace ReportAI.Infrastructure.Migrations
                     b.Navigation("Professional");
                 });
 
+            modelBuilder.Entity("ReportAI.Core.Entities.SessionAttachment", b =>
+                {
+                    b.HasOne("ReportAI.Core.Entities.Professional", "Professional")
+                        .WithMany()
+                        .HasForeignKey("ProfessionalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ReportAI.Core.Entities.Session", "Session")
+                        .WithMany("Attachments")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Professional");
+
+                    b.Navigation("Session");
+                });
+
             modelBuilder.Entity("ReportAI.Core.Entities.SessionInstrument", b =>
                 {
                     b.HasOne("ReportAI.Core.Entities.Instrument", "Instrument")
@@ -1797,6 +1911,8 @@ namespace ReportAI.Infrastructure.Migrations
 
             modelBuilder.Entity("ReportAI.Core.Entities.Session", b =>
                 {
+                    b.Navigation("Attachments");
+
                     b.Navigation("SessionInstruments");
 
                     b.Navigation("SessionObjectives");

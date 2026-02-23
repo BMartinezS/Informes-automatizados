@@ -9,6 +9,7 @@ import {
   SimpleChanges,
   ViewChild,
   ElementRef,
+  signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -37,12 +38,15 @@ import { AiParagraph } from './extensions/ai-paragraph.extension';
 import { PageBreak } from './extensions/page-break.extension';
 import { GhostText, setGhostText } from './extensions/ghost-text.extension';
 import { SessionReference } from './extensions/session-reference.extension';
+import { RubricBlock } from './extensions/rubric-block.extension';
 import { AiToolbarComponent, AiActionEvent } from './ai-toolbar/ai-toolbar.component';
+import { SlashCommands, SlashCommand, filterSlashCommands } from './extensions/slash-commands.extension';
+import { SlashCommandMenuComponent } from './slash-command-menu/slash-command-menu.component';
 
 @Component({
   selector: 'app-tiptap-editor',
   standalone: true,
-  imports: [CommonModule, NgxTiptapModule, AiToolbarComponent],
+  imports: [CommonModule, NgxTiptapModule, AiToolbarComponent, SlashCommandMenuComponent],
   template: `
     @if (editor) {
       <!-- Formatting toolbar -->
@@ -290,6 +294,15 @@ import { AiToolbarComponent, AiActionEvent } from './ai-toolbar/ai-toolbar.compo
         class="prose prose-sm max-w-none bg-white p-6 min-h-[400px] focus:outline-none overflow-y-auto"
       ></div>
 
+      <!-- Slash command menu -->
+      <app-slash-command-menu
+        [commands]="slashFilteredCommands()"
+        [visible]="showSlashMenu()"
+        [position]="slashMenuPosition()"
+        (commandSelected)="onSlashCommandSelect($event)"
+        (closed)="showSlashMenu.set(false)"
+      />
+
       <!-- AI Toolbar (bubble menu on text selection) -->
       @if (reportId) {
         <app-ai-toolbar
@@ -433,10 +446,18 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
     empty: boolean;
   }>();
   @Output() blockDrop = new EventEmitter<{ type: string }>();
+  @Output() slashCommandSelect = new EventEmitter<SlashCommand>();
 
   @ViewChild('imageFileInput') imageFileInput!: ElementRef<HTMLInputElement>;
 
   editor!: Editor;
+
+  // Slash command menu state
+  showSlashMenu = signal(false);
+  slashMenuPosition = signal<{ top: number; left: number }>({ top: 0, left: 0 });
+  slashQuery = signal('');
+  slashFilteredCommands = signal<SlashCommand[]>(filterSlashCommands(''));
+  private slashFrom = 0;
 
   private destroy$ = new Subject<void>();
   private contentUpdate$ = new Subject<void>();
@@ -480,6 +501,27 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
         AiParagraph,
         PageBreak,
         SessionReference,
+        RubricBlock,
+        SlashCommands.configure({
+          callbacks: {
+            onActivate: ({ query, position, from }) => {
+              this.slashFrom = from;
+              this.slashMenuPosition.set(position);
+              this.slashQuery.set(query);
+              this.slashFilteredCommands.set(filterSlashCommands(query));
+              this.showSlashMenu.set(true);
+            },
+            onQueryChange: ({ query, from }) => {
+              this.slashFrom = from;
+              this.slashQuery.set(query);
+              this.slashFilteredCommands.set(filterSlashCommands(query));
+            },
+            onDeactivate: () => {
+              this.showSlashMenu.set(false);
+              this.slashQuery.set('');
+            },
+          },
+        }),
         Image.configure({
           inline: false,
           allowBase64: false,
@@ -636,6 +678,36 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
+  onSlashCommandSelect(command: SlashCommand): void {
+    this.showSlashMenu.set(false);
+    if (!this.editor) return;
+
+    // Delete the '/' character and any query text typed after it
+    const from = this.slashFrom;
+    const to = this.editor.state.selection.from;
+    this.editor.chain().focus().deleteRange({ from, to }).run();
+
+    // Handle built-in editor commands directly
+    switch (command.type) {
+      case 'heading2':
+        this.editor.chain().focus().toggleHeading({ level: 2 }).run();
+        return;
+      case 'bulletList':
+        this.editor.chain().focus().toggleBulletList().run();
+        return;
+      case 'table3x3':
+        this.editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+        return;
+      case 'horizontalRule':
+        this.editor.chain().focus().setHorizontalRule().run();
+        return;
+    }
+
+    // For block types handled by the parent (living-builder), emit the event
+    this.slashCommandSelect.emit(command);
+    this.blockDrop.emit({ type: command.type });
+  }
+
   handleAiAction(event: AiActionEvent): void {
     if (!this.editor) return;
     const { from, to } = this.editor.state.selection;
@@ -680,5 +752,9 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
     if (this.editor) {
       this.editor.chain().focus().insertContent(content).run();
     }
+  }
+
+  focus(): void {
+    this.editor?.commands.focus();
   }
 }

@@ -6,16 +6,23 @@ import { of } from 'rxjs';
 import {
   BuilderContextDto,
   SessionSummary,
+  InstrumentSummary,
   ObjectiveSummary,
   AttachmentSummary,
 } from '../../../../core/services/report-builder.service';
 import { ContextSearchService, ContextSearchResult } from '../../../../core/services/context-search.service';
+import {
+  InstrumentCatalogService,
+  InstrumentListItem,
+  InstrumentDetail,
+} from '../../../../core/services/instrument-catalog.service';
 import { ContextCardComponent } from './context-card/context-card.component';
+import { RubricViewerComponent, RubricInsertEvent } from '../rubric-viewer/rubric-viewer.component';
 
 @Component({
   selector: 'app-smart-context-panel',
   standalone: true,
-  imports: [CommonModule, ContextCardComponent],
+  imports: [CommonModule, ContextCardComponent, RubricViewerComponent],
   template: `
     <div class="h-full overflow-y-auto bg-gray-50 border-l border-gray-200">
       <div class="p-3">
@@ -214,6 +221,84 @@ import { ContextCardComponent } from './context-card/context-card.component';
             }
           </div>
 
+          <!-- Rubricas e Instrumentos -->
+          <div class="mb-4">
+            <button
+              (click)="rubricsExpanded.set(!rubricsExpanded())"
+              class="flex items-center justify-between w-full text-left px-2 py-1.5 rounded-md hover:bg-white"
+            >
+              <span class="text-xs font-medium text-green-700">
+                Rubricas e Instrumentos ({{ instruments().length }})
+              </span>
+              <svg
+                class="w-3 h-3 text-gray-400 transition-transform"
+                [class.rotate-180]="rubricsExpanded()"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+              </svg>
+            </button>
+            @if (rubricsExpanded()) {
+              <div class="mt-1 space-y-1.5">
+                @if (loadingInstruments()) {
+                  <div class="px-2 py-3 text-center">
+                    <svg class="animate-spin h-3 w-3 mx-auto text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                  </div>
+                } @else {
+                  @for (inst of instruments(); track inst.id) {
+                    <div class="px-2 py-2 bg-white rounded-md border border-green-100 text-xs">
+                      <div class="flex items-center justify-between mb-0.5">
+                        <span class="font-medium text-gray-700">{{ inst.name }}</span>
+                        <span class="text-[10px] px-1.5 py-0.5 bg-green-50 text-green-600 rounded">
+                          {{ inst.category }}
+                        </span>
+                      </div>
+                      @if (inst.specialtyTags.length > 0) {
+                        <div class="flex flex-wrap gap-0.5 mb-1">
+                          @for (tag of inst.specialtyTags; track tag) {
+                            <span class="text-[9px] text-gray-400">{{ tag }}</span>
+                          }
+                        </div>
+                      }
+                      <div class="flex items-center gap-1.5 mt-1.5">
+                        <button
+                          (click)="openRubricViewer(inst)"
+                          class="text-[10px] text-primary-600 hover:text-primary-700 font-medium"
+                        >
+                          Consultar
+                        </button>
+                        @if (getInstrumentScores(inst.name)) {
+                          <button
+                            (click)="insertRubricWithData(inst)"
+                            class="text-[10px] text-green-600 hover:text-green-700 font-medium"
+                          >
+                            Insertar resultados
+                          </button>
+                        }
+                        <button
+                          (click)="insertRubricEmpty(inst)"
+                          class="text-[10px] text-gray-500 hover:text-gray-700 font-medium"
+                        >
+                          Aplicar vacia
+                        </button>
+                      </div>
+                    </div>
+                  }
+                  @if (instruments().length === 0) {
+                    <p class="text-[10px] text-gray-400 px-2 py-2 text-center">
+                      No hay instrumentos disponibles
+                    </p>
+                  }
+                }
+              </div>
+            }
+          </div>
+
           <!-- Active objectives -->
           @if (context.activeObjectives.length > 0) {
             <div class="mb-4">
@@ -337,9 +422,56 @@ import { ContextCardComponent } from './context-card/context-card.component';
               }
             </div>
           }
+
+          <!-- Suggestions -->
+          @if (suggestions().length > 0) {
+            <div class="mb-4">
+              <button
+                (click)="suggestionsExpanded.set(!suggestionsExpanded())"
+                class="flex items-center justify-between w-full text-left px-2 py-1.5 rounded-md hover:bg-white"
+              >
+                <span class="text-xs font-medium text-amber-700">
+                  Sugerencias ({{ suggestions().length }})
+                </span>
+                <svg
+                  class="w-3 h-3 text-gray-400 transition-transform"
+                  [class.rotate-180]="suggestionsExpanded()"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                </svg>
+              </button>
+              @if (suggestionsExpanded()) {
+                <div class="mt-1 space-y-1">
+                  @for (suggestion of suggestions(); track $index) {
+                    <div class="px-2 py-1.5 bg-amber-50 rounded-md border border-amber-100 text-xs text-amber-800">
+                      <div class="flex items-start gap-1.5">
+                        <svg class="w-3 h-3 flex-shrink-0 mt-0.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        <span>{{ suggestion }}</span>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
         }
       </div>
     </div>
+
+    <!-- Rubric viewer panel -->
+    <app-rubric-viewer
+      [visible]="rubricViewerVisible()"
+      [instrumentId]="rubricViewerInstrumentId()"
+      [hasScores]="rubricViewerHasScores()"
+      [scores]="rubricViewerScores()"
+      (closed)="rubricViewerVisible.set(false)"
+      (insertRubric)="onRubricInsert($event)"
+    />
   `,
 })
 export class SmartContextPanelComponent implements OnDestroy, OnChanges {
@@ -347,14 +479,58 @@ export class SmartContextPanelComponent implements OnDestroy, OnChanges {
   @Input() editorText: string = '';
   @Input() patientId: string = '';
   @Output() insertContext = new EventEmitter<ContextSearchResult>();
+  @Output() insertRubric = new EventEmitter<RubricInsertEvent>();
 
   patientExpanded = signal(true);
   sessionsExpanded = signal(true);
   objectivesExpanded = signal(false);
   searchExpanded = signal(true);
   attachmentsExpanded = signal(true);
+  rubricsExpanded = signal(false);
+  suggestionsExpanded = signal(true);
   searchResults = signal<ContextSearchResult[]>([]);
   isSearching = signal(false);
+
+  // Instruments catalog
+  instruments = signal<InstrumentListItem[]>([]);
+  loadingInstruments = signal(false);
+
+  // Rubric viewer state
+  rubricViewerVisible = signal(false);
+  rubricViewerInstrumentId = signal('');
+  rubricViewerHasScores = signal(false);
+  rubricViewerScores = signal<Record<string, any> | null>(null);
+
+  // Suggestions based on context
+  suggestions = computed(() => {
+    const ctx = this.context;
+    if (!ctx) return [];
+    const suggestions: string[] = [];
+
+    // Check for instruments applied in sessions but not yet in editor text
+    const text = this.editorText.toLowerCase();
+    for (const session of ctx.sessions) {
+      for (const inst of session.instruments) {
+        if (inst.scores && !text.includes(inst.name.toLowerCase())) {
+          suggestions.push(
+            `Aun no has incluido los resultados de ${inst.name} (Sesion #${session.sessionNumber})`
+          );
+        }
+      }
+    }
+
+    // Check for objectives not mentioned
+    for (const obj of ctx.activeObjectives) {
+      const shortDesc = obj.description.substring(0, 30).toLowerCase();
+      if (!text.includes(shortDesc)) {
+        suggestions.push(
+          `Objetivo pendiente: "${obj.description.substring(0, 60)}..."`
+        );
+      }
+    }
+
+    return suggestions.slice(0, 5);
+  });
 
   allAttachments = computed(() => {
     const ctx = this.context;
@@ -366,7 +542,10 @@ export class SmartContextPanelComponent implements OnDestroy, OnChanges {
   private destroy$ = new Subject<void>();
   private lastSearchText = '';
 
-  constructor(private contextSearch: ContextSearchService) {
+  constructor(
+    private contextSearch: ContextSearchService,
+    private catalogService: InstrumentCatalogService,
+  ) {
     this.searchQuery$
       .pipe(
         debounceTime(3000),
@@ -375,7 +554,6 @@ export class SmartContextPanelComponent implements OnDestroy, OnChanges {
         switchMap(text => {
           this.lastSearchText = text;
           this.isSearching.set(true);
-          // Extract last ~200 chars as query
           const query = text.slice(-200).trim();
           return this.contextSearch.search(this.patientId, query, 5).pipe(
             catchError(() => of(null))
@@ -398,12 +576,77 @@ export class SmartContextPanelComponent implements OnDestroy, OnChanges {
         this.searchQuery$.next(text);
       }
     }
+
+    if (changes['context'] && this.context) {
+      this.loadInstruments();
+    }
   }
 
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
   }
+
+  // --- Instrument catalog ---
+
+  private loadInstruments(): void {
+    this.loadingInstruments.set(true);
+    this.catalogService.getInstruments().pipe(
+      catchError(() => of({ data: [] as InstrumentListItem[], error: null, metadata: {} }))
+    ).subscribe(res => {
+      this.loadingInstruments.set(false);
+      if (res?.data) {
+        this.instruments.set(Array.isArray(res.data) ? res.data : []);
+      }
+    });
+  }
+
+  getInstrumentScores(instrumentName: string): Record<string, any> | null {
+    if (!this.context?.sessions) return null;
+    for (const session of this.context.sessions) {
+      for (const inst of session.instruments) {
+        if (inst.name === instrumentName && inst.scores) {
+          return inst.scores;
+        }
+      }
+    }
+    return null;
+  }
+
+  openRubricViewer(inst: InstrumentListItem): void {
+    this.rubricViewerInstrumentId.set(inst.id);
+    const scores = this.getInstrumentScores(inst.name);
+    this.rubricViewerHasScores.set(!!scores);
+    this.rubricViewerScores.set(scores);
+    this.rubricViewerVisible.set(true);
+  }
+
+  insertRubricWithData(inst: InstrumentListItem): void {
+    const scores = this.getInstrumentScores(inst.name);
+    this.insertRubric.emit({
+      instrumentId: inst.id,
+      instrumentName: inst.name,
+      mode: 'filled',
+      scores,
+      subscales: [],
+    });
+  }
+
+  insertRubricEmpty(inst: InstrumentListItem): void {
+    this.insertRubric.emit({
+      instrumentId: inst.id,
+      instrumentName: inst.name,
+      mode: 'template',
+      scores: null,
+      subscales: [],
+    });
+  }
+
+  onRubricInsert(event: RubricInsertEvent): void {
+    this.insertRubric.emit(event);
+  }
+
+  // --- Context & search ---
 
   onInsertContext(result: ContextSearchResult): void {
     this.insertContext.emit(result);

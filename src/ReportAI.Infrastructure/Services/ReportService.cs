@@ -204,6 +204,7 @@ public class ReportService : IReportService
             ReportType: report.ReportType,
             Version: report.Version,
             Status: report.Status,
+            BuilderMode: report.BuilderMode,
             GeneratedContent: report.GeneratedContent,
             FinalContent: report.FinalContent,
             SectionsConfirmed: report.SectionsConfirmed,

@@ -25,6 +25,7 @@ export interface ReportDetailDto {
   reportType: string;
   version: number;
   status: string;
+  builderMode: string;
   generatedContent: Record<string, any> | null;
   finalContent: Record<string, any> | null;
   sectionsConfirmed: string[];
@@ -51,6 +52,8 @@ export interface TemplateListDto {
   version: number;
   isCurrent: boolean;
   active: boolean;
+  isSystemTemplate: boolean;
+  description: string | null;
 }
 
 export interface TemplateDetailDto {
@@ -63,6 +66,10 @@ export interface TemplateDetailDto {
   sections: Record<string, any>;
   docxTemplateUrl: string | null;
   active: boolean;
+  isSystemTemplate: boolean;
+  description: string | null;
+  autoSelectRules: Record<string, any> | null;
+  examplePreview: string | null;
 }
 
 @Injectable({ providedIn: 'root' })

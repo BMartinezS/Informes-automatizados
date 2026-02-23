@@ -23,6 +23,7 @@ public record ReportDetailDto(
     string ReportType,
     int Version,
     string Status,
+    string BuilderMode,
     JsonDocument? GeneratedContent,
     JsonDocument? FinalContent,
     string[] SectionsConfirmed,
@@ -63,7 +64,9 @@ public record TemplateListDto(
     string[] SpecialtyTags,
     int Version,
     bool IsCurrent,
-    bool Active
+    bool Active,
+    bool IsSystemTemplate,
+    string? Description
 );
 
 public record TemplateDetailDto(
@@ -75,14 +78,19 @@ public record TemplateDetailDto(
     bool IsCurrent,
     JsonDocument Sections,
     string? DocxTemplateUrl,
-    bool Active
+    bool Active,
+    bool IsSystemTemplate,
+    string? Description,
+    JsonDocument? AutoSelectRules,
+    string? ExamplePreview
 );
 
 public record CreateTemplateDto(
     string Name,
     string ReportType,
     string[] SpecialtyTags,
-    JsonDocument Sections
+    JsonDocument Sections,
+    string? Description = null
 );
 
 public record UpdateTemplateDto(
@@ -90,5 +98,19 @@ public record UpdateTemplateDto(
     string? ReportType,
     string[]? SpecialtyTags,
     JsonDocument? Sections,
-    bool? Active
+    bool? Active,
+    string? Description = null
+);
+
+public record TemplateInferenceResultDto(
+    Guid TemplateId,
+    string TemplateName,
+    string ReportType,
+    double Confidence,
+    string Reason
+);
+
+public record InferTemplateRequestDto(
+    Guid PatientId,
+    Guid? SessionId = null
 );

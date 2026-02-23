@@ -18,8 +18,8 @@ export const REPORTS_ROUTES: Routes = [
   {
     path: 'builder/:reportId',
     loadComponent: () =>
-      import('./report-builder/report-builder.component').then(
-        (m) => m.ReportBuilderComponent
+      import('./living-builder/living-builder.component').then(
+        (m) => m.LivingBuilderComponent
       ),
   },
   {
@@ -27,13 +27,6 @@ export const REPORTS_ROUTES: Routes = [
     loadComponent: () =>
       import('./living-builder/living-builder.component').then(
         (m) => m.LivingBuilderComponent
-      ),
-  },
-  {
-    path: ':reportId/generate',
-    loadComponent: () =>
-      import('./generation-progress/generation-progress.component').then(
-        (m) => m.GenerationProgressComponent
       ),
   },
   {

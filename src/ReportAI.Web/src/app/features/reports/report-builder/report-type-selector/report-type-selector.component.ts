@@ -1,10 +1,7 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
-import {
-  ReportBuilderService,
-  SuggestedSessionDto,
-} from '../../../../core/services/report-builder.service';
+import { SuggestedSessionDto } from '../../../../core/services/report-builder.service';
 import {
   ReportService,
   TemplateListDto,
@@ -32,7 +29,7 @@ interface ReportTypeOption {
 
       <!-- Step indicator -->
       <div class="flex items-center gap-2 mb-8">
-        @for (s of [1, 2, 3, 4]; track s) {
+        @for (s of [1, 2, 3]; track s) {
           <div
             class="flex items-center gap-2"
             [class.opacity-40]="step() < s"
@@ -66,7 +63,7 @@ interface ReportTypeOption {
               {{ stepLabels[s - 1] }}
             </span>
           </div>
-          @if (s < 4) {
+          @if (s < 3) {
             <div class="flex-1 h-px bg-gray-200"></div>
           }
         }
@@ -200,83 +197,11 @@ interface ReportTypeOption {
               Anterior
             </button>
             <button
-              (click)="step.set(4)"
-              [disabled]="!selectedTemplateId()"
-              class="px-6 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 disabled:opacity-50"
-            >
-              Siguiente
-            </button>
-          </div>
-        }
-
-        <!-- Step 4: Builder mode selection -->
-        @if (step() === 4) {
-          <h2 class="text-lg font-semibold text-gray-900 mb-4">
-            Modo de edicion
-          </h2>
-          <div class="space-y-3">
-            <label
-              class="flex items-start gap-4 p-4 border rounded-lg cursor-pointer transition-colors"
-              [class.border-primary-500]="selectedBuilderMode() === 'interactive'"
-              [class.bg-primary-50]="selectedBuilderMode() === 'interactive'"
-              [class.border-gray-200]="selectedBuilderMode() !== 'interactive'"
-              [class.hover:border-gray-300]="selectedBuilderMode() !== 'interactive'"
-            >
-              <input
-                type="radio"
-                name="builderMode"
-                value="interactive"
-                [checked]="selectedBuilderMode() === 'interactive'"
-                (change)="selectedBuilderMode.set('interactive')"
-                class="mt-1 h-4 w-4 text-primary-600 border-gray-300 focus:ring-primary-500"
-              />
-              <div>
-                <p class="text-sm font-medium text-gray-900">
-                  Secciones guiadas
-                </p>
-                <p class="text-xs text-gray-500 mt-0.5">
-                  La IA genera cada seccion por separado. Ideal si prefiere revisar seccion por seccion.
-                </p>
-              </div>
-            </label>
-            <label
-              class="flex items-start gap-4 p-4 border rounded-lg cursor-pointer transition-colors"
-              [class.border-primary-500]="selectedBuilderMode() === 'document'"
-              [class.bg-primary-50]="selectedBuilderMode() === 'document'"
-              [class.border-gray-200]="selectedBuilderMode() !== 'document'"
-              [class.hover:border-gray-300]="selectedBuilderMode() !== 'document'"
-            >
-              <input
-                type="radio"
-                name="builderMode"
-                value="document"
-                [checked]="selectedBuilderMode() === 'document'"
-                (change)="selectedBuilderMode.set('document')"
-                class="mt-1 h-4 w-4 text-primary-600 border-gray-300 focus:ring-primary-500"
-              />
-              <div>
-                <p class="text-sm font-medium text-gray-900">
-                  Editor libre
-                </p>
-                <p class="text-xs text-gray-500 mt-0.5">
-                  Escriba libremente con asistencia de IA inline. Inserte bloques, datos y tablas con comandos.
-                </p>
-              </div>
-            </label>
-          </div>
-          <div class="mt-6 flex justify-between">
-            <button
-              (click)="step.set(3)"
-              class="px-6 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50"
-            >
-              Anterior
-            </button>
-            <button
               (click)="startBuilder()"
-              [disabled]="!selectedBuilderMode() || initializing()"
+              [disabled]="!selectedTemplateId() || initializing()"
               class="px-6 py-2.5 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50"
             >
-              {{ initializing() ? 'Inicializando...' : 'Iniciar builder' }}
+              {{ initializing() ? 'Inicializando...' : 'Crear informe' }}
             </button>
           </div>
         }
@@ -301,9 +226,7 @@ export class ReportTypeSelectorComponent implements OnInit {
   initializing = signal(false);
   error = signal<string | null>(null);
 
-  selectedBuilderMode = signal<string>('interactive');
-
-  stepLabels = ['Tipo', 'Sesiones', 'Plantilla', 'Modo'];
+  stepLabels = ['Tipo', 'Sesiones', 'Plantilla'];
 
   reportTypes: ReportTypeOption[] = [
     {
@@ -331,7 +254,6 @@ export class ReportTypeSelectorComponent implements OnInit {
   constructor(
     private route: ActivatedRoute,
     private router: Router,
-    private builderService: ReportBuilderService,
     private livingBuilderService: LivingBuilderService,
     private reportService: ReportService
   ) {}
@@ -382,34 +304,17 @@ export class ReportTypeSelectorComponent implements OnInit {
       sessionIds: this.selectedSessionIds(),
     };
 
-    if (this.selectedBuilderMode() === 'document') {
-      // Living builder (editor libre)
-      this.livingBuilderService.initialize(dto).subscribe({
-        next: (res) => {
-          this.livingBuilderService.reportId.set(res.data.reportId);
-          this.router.navigate(['/reports', 'living', res.data.reportId]);
-        },
-        error: (err) => {
-          this.initializing.set(false);
-          this.error.set(
-            err.error?.error || 'Error al inicializar el editor.'
-          );
-        },
-      });
-    } else {
-      // Interactive builder (secciones guiadas)
-      this.builderService.initialize(dto).subscribe({
-        next: (res) => {
-          this.builderService.initSections(res.data);
-          this.router.navigate(['/reports', 'builder', res.data.reportId]);
-        },
-        error: (err) => {
-          this.initializing.set(false);
-          this.error.set(
-            err.error?.error || 'Error al inicializar el builder.'
-          );
-        },
-      });
-    }
+    this.livingBuilderService.initialize(dto).subscribe({
+      next: (res) => {
+        this.livingBuilderService.reportId.set(res.data.reportId);
+        this.router.navigate(['/reports', 'living', res.data.reportId]);
+      },
+      error: (err) => {
+        this.initializing.set(false);
+        this.error.set(
+          err.error?.error || 'Error al inicializar el editor.'
+        );
+      },
+    });
   }
 }

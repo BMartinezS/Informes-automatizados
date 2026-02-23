@@ -23,11 +23,17 @@ public class TemplateConfiguration : IEntityTypeConfiguration<Template>
         builder.Property(t => t.Active).HasColumnName("active").HasDefaultValue(true).IsRequired();
         builder.Property(t => t.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("NOW()").IsRequired();
         builder.Property(t => t.CreatedBy).HasColumnName("created_by");
+        builder.Property(t => t.IsSystemTemplate).HasColumnName("is_system_template").HasDefaultValue(false).IsRequired();
+        builder.Property(t => t.Description).HasColumnName("description").HasMaxLength(1000);
+        builder.Property(t => t.AutoSelectRules).HasColumnName("auto_select_rules").HasColumnType("jsonb");
+        builder.Property(t => t.ExamplePreview).HasColumnName("example_preview").HasMaxLength(5000);
 
         builder.HasIndex(t => new { t.TenantId, t.Name, t.ReportType })
             .IsUnique().HasFilter("is_current = TRUE AND active = TRUE");
         builder.HasIndex(t => new { t.TenantId, t.ReportType, t.IsCurrent })
             .HasFilter("active = TRUE");
+
+        builder.HasIndex(t => t.IsSystemTemplate).HasFilter("is_system_template = TRUE");
 
         builder.HasOne(t => t.ParentTemplate).WithMany().HasForeignKey(t => t.ParentTemplateId);
     }

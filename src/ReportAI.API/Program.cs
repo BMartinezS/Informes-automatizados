@@ -109,6 +109,7 @@ builder.Services.AddScoped<IInstrumentService, InstrumentService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IGenerationQueryService, GenerationQueryService>();
 builder.Services.AddScoped<ITemplateService, TemplateService>();
+builder.Services.AddScoped<ITemplateInferenceService, TemplateInferenceService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<ISupportService, SupportService>();
 builder.Services.AddScoped<IAudioService, AudioService>();

@@ -93,13 +93,60 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
           </aside>
 
           <!-- Center panel: TipTap editor (3/5) -->
-          <main class="w-3/5 flex flex-col min-h-0">
+          <main class="w-3/5 flex flex-col min-h-0 relative">
             <app-tiptap-editor
               [initialContent]="livingBuilder.editorContent()"
               [reportId]="livingBuilder.reportId() || ''"
               (contentChange)="handleContentChange($event)"
               (blockDrop)="handleBlockInsert($event)"
             />
+
+            <!-- Onboarding overlay (shown when editor is empty) -->
+            @if (showOnboarding()) {
+              <div class="absolute inset-0 flex items-center justify-center bg-white/80 z-10">
+                <div class="text-center max-w-sm">
+                  <div class="mx-auto w-14 h-14 rounded-full bg-primary-50 flex items-center justify-center mb-4">
+                    <svg class="h-7 w-7 text-primary-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                    </svg>
+                  </div>
+                  <h2 class="text-lg font-semibold text-gray-900 mb-1">Comience su informe</h2>
+                  <p class="text-sm text-gray-500 mb-6">Seleccione una accion rapida o escriba directamente en el editor.</p>
+                  <div class="space-y-2">
+                    <button (click)="insertOnboardingBlock('patientDataCard')"
+                            class="w-full flex items-center gap-3 px-4 py-3 border border-gray-200 rounded-lg hover:bg-primary-50 hover:border-primary-300 transition-colors text-left">
+                      <svg class="h-5 w-5 text-primary-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                      </svg>
+                      <div>
+                        <p class="text-sm font-medium text-gray-900">Insertar ficha de paciente</p>
+                        <p class="text-xs text-gray-500">Datos identificatorios del paciente</p>
+                      </div>
+                    </button>
+                    <button (click)="insertOnboardingBlock('instrumentTable')"
+                            class="w-full flex items-center gap-3 px-4 py-3 border border-gray-200 rounded-lg hover:bg-primary-50 hover:border-primary-300 transition-colors text-left">
+                      <svg class="h-5 w-5 text-primary-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18M3 18h18M3 6h18"/>
+                      </svg>
+                      <div>
+                        <p class="text-sm font-medium text-gray-900">Insertar tabla de instrumentos</p>
+                        <p class="text-xs text-gray-500">Resultados de instrumentos aplicados</p>
+                      </div>
+                    </button>
+                    <button (click)="focusEditor()"
+                            class="w-full flex items-center gap-3 px-4 py-3 border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-gray-300 transition-colors text-left">
+                      <svg class="h-5 w-5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+                      </svg>
+                      <div>
+                        <p class="text-sm font-medium text-gray-900">Comenzar a escribir</p>
+                        <p class="text-xs text-gray-500">Escriba libremente en el editor</p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
           </main>
 
           <!-- Right panel: Smart context (1/5) -->
@@ -130,6 +177,7 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
   finalizing = signal(false);
   errorMsg = signal<string | null>(null);
   editorText = signal('');
+  showOnboarding = signal(true);
 
   patientId = computed(() => {
     const ctx = this.livingBuilder.builderContext();
@@ -282,6 +330,16 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     }
   }
 
+  insertOnboardingBlock(blockType: string): void {
+    this.showOnboarding.set(false);
+    this.handleBlockInsert({ type: blockType });
+  }
+
+  focusEditor(): void {
+    this.showOnboarding.set(false);
+    this.tiptapEditor?.focus();
+  }
+
   finalize(): void {
     const reportId = this.livingBuilder.reportId();
     if (!reportId) return;
@@ -336,6 +394,12 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
       next: (res: ApiResponse<DocumentContentDto>) => {
         this.livingBuilder.editorContent.set(res.data.content);
         this.livingBuilder.isLoading.set(false);
+
+        // Hide onboarding if there's existing content with nodes beyond an empty paragraph
+        const doc = res.data.content;
+        if (doc?.content?.length > 1 || (doc?.content?.length === 1 && doc.content[0].content?.length > 0)) {
+          this.showOnboarding.set(false);
+        }
       },
       error: () => {
         // Content might not exist yet for a new report, which is OK

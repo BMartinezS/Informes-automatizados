@@ -11,6 +11,8 @@ export interface TemplateListDto {
   version: number;
   isCurrent: boolean;
   active: boolean;
+  isSystemTemplate: boolean;
+  description: string | null;
 }
 
 export interface TemplateSection {
@@ -32,6 +34,10 @@ export interface TemplateDetailDto {
   sections: { sections: TemplateSection[] };
   docxTemplateUrl: string | null;
   active: boolean;
+  isSystemTemplate: boolean;
+  description: string | null;
+  autoSelectRules: Record<string, any> | null;
+  examplePreview: string | null;
 }
 
 export interface CreateTemplateDto {
@@ -39,6 +45,7 @@ export interface CreateTemplateDto {
   reportType: string;
   specialtyTags: string[];
   sections: { sections: TemplateSection[] };
+  description?: string;
 }
 
 export interface UpdateTemplateDto {
@@ -47,6 +54,15 @@ export interface UpdateTemplateDto {
   specialtyTags?: string[];
   sections?: { sections: TemplateSection[] };
   active?: boolean;
+  description?: string;
+}
+
+export interface TemplateInferenceResult {
+  templateId: string;
+  templateName: string;
+  reportType: string;
+  confidence: number;
+  reason: string;
 }
 
 export interface ApiResponse<T> {
@@ -86,5 +102,24 @@ export class TemplateService {
 
   duplicateTemplate(id: string): Observable<ApiResponse<TemplateDetailDto>> {
     return this.http.post<ApiResponse<TemplateDetailDto>>(`${this.apiUrl}/${id}/duplicate`, {});
+  }
+
+  getSystemTemplates(): Observable<ApiResponse<TemplateListDto[]>> {
+    return this.http.get<ApiResponse<TemplateListDto[]>>(`${this.apiUrl}/system`);
+  }
+
+  customizeTemplate(id: string): Observable<ApiResponse<TemplateDetailDto>> {
+    return this.http.post<ApiResponse<TemplateDetailDto>>(`${this.apiUrl}/${id}/customize`, {});
+  }
+
+  resetTemplate(id: string): Observable<ApiResponse<TemplateDetailDto>> {
+    return this.http.post<ApiResponse<TemplateDetailDto>>(`${this.apiUrl}/${id}/reset`, {});
+  }
+
+  inferTemplate(patientId: string, sessionId?: string): Observable<ApiResponse<TemplateInferenceResult[]>> {
+    return this.http.post<ApiResponse<TemplateInferenceResult[]>>(`${this.apiUrl}/infer`, {
+      patientId,
+      sessionId: sessionId || null,
+    });
   }
 }

@@ -19,10 +19,16 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
     <div class="p-8">
       <div class="flex justify-between items-center mb-6">
         <h1 class="text-2xl font-bold text-gray-900">Plantillas de informe</h1>
-        <a routerLink="new"
-           class="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors">
-          Nueva plantilla
-        </a>
+        <div class="flex gap-3">
+          <a routerLink="gallery"
+             class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+            Galeria de tipos
+          </a>
+          <a routerLink="new"
+             class="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 transition-colors">
+            Nueva plantilla
+          </a>
+        </div>
       </div>
 
       <!-- Filters -->
@@ -70,7 +76,19 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
             <tbody class="bg-white divide-y divide-gray-200">
               @for (template of templates(); track template.id) {
                 <tr class="hover:bg-gray-50">
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{{ template.name }}</td>
+                  <td class="px-6 py-4 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-medium text-gray-900">{{ template.name }}</span>
+                      @if (template.isSystemTemplate) {
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">
+                          Sistema
+                        </span>
+                      }
+                    </div>
+                    @if (template.description) {
+                      <p class="text-xs text-gray-500 mt-0.5">{{ template.description }}</p>
+                    }
+                  </td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ getTypeLabel(template.reportType) }}</td>
                   <td class="px-6 py-4 whitespace-nowrap">
                     <div class="flex flex-wrap gap-1">
@@ -94,15 +112,21 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
                   <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                     <div class="flex justify-end gap-3">
                       <a [routerLink]="[template.id]" class="text-primary-600 hover:text-primary-900">Ver</a>
-                      <a [routerLink]="[template.id, 'edit']" class="text-primary-600 hover:text-primary-900">Editar</a>
+                      @if (template.isSystemTemplate) {
+                        <button (click)="onCustomize(template)" class="text-purple-600 hover:text-purple-900">Personalizar</button>
+                      } @else {
+                        <a [routerLink]="[template.id, 'edit']" class="text-primary-600 hover:text-primary-900">Editar</a>
+                      }
                       <button (click)="onDuplicate(template)" class="text-primary-600 hover:text-primary-900">Duplicar</button>
-                      <button (click)="onToggleActive(template)"
-                              [class.text-red-600]="template.active"
-                              [class.hover:text-red-900]="template.active"
-                              [class.text-green-600]="!template.active"
-                              [class.hover:text-green-900]="!template.active">
-                        {{ template.active ? 'Desactivar' : 'Activar' }}
-                      </button>
+                      @if (!template.isSystemTemplate) {
+                        <button (click)="onToggleActive(template)"
+                                [class.text-red-600]="template.active"
+                                [class.hover:text-red-900]="template.active"
+                                [class.text-green-600]="!template.active"
+                                [class.hover:text-green-900]="!template.active">
+                          {{ template.active ? 'Desactivar' : 'Activar' }}
+                        </button>
+                      }
                     </div>
                   </td>
                 </tr>
@@ -137,6 +161,12 @@ export class TemplateListComponent implements OnInit {
 
   onDuplicate(template: TemplateListDto): void {
     this.templateService.duplicateTemplate(template.id).subscribe({
+      next: () => this.loadTemplates(),
+    });
+  }
+
+  onCustomize(template: TemplateListDto): void {
+    this.templateService.customizeTemplate(template.id).subscribe({
       next: () => this.loadTemplates(),
     });
   }

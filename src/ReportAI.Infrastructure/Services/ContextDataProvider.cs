@@ -136,13 +136,21 @@ public class ContextDataProvider : IContextDataProvider
                         session_number = si.Session.SessionNumber,
                         session_date = si.Session.SessionDate.ToString("yyyy-MM-dd"),
                         instrument_name = si.Instrument.Name,
-                        scores = si.Scores != null
-                            ? JsonSerializer.Deserialize<object>(si.Scores.RootElement.GetRawText())
+                        scores_json = si.Scores != null
+                            ? si.Scores.RootElement.GetRawText()
                             : null
                     })
                     .ToListAsync(ct);
 
-                previousInstrumentResults.AddRange(previousResults);
+                previousInstrumentResults.AddRange(previousResults.Select(r => new
+                {
+                    r.session_number,
+                    r.session_date,
+                    r.instrument_name,
+                    scores = r.scores_json != null
+                        ? JsonSerializer.Deserialize<object>(r.scores_json)
+                        : null
+                }));
             }
         }
 

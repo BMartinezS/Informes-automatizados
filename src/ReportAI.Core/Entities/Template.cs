@@ -15,6 +15,10 @@ public class Template : BaseEntity
     public string? DocxTemplateUrl { get; set; }
     public bool Active { get; set; } = true;
     public Guid? CreatedBy { get; set; }
+    public bool IsSystemTemplate { get; set; }
+    public string? Description { get; set; }
+    public JsonDocument? AutoSelectRules { get; set; }
+    public string? ExamplePreview { get; set; }
 
     public Template? ParentTemplate { get; set; }
 }

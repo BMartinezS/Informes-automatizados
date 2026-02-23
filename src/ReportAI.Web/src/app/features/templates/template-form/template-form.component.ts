@@ -1,8 +1,18 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ReactiveFormsModule, FormBuilder, FormGroup, FormArray, Validators } from '@angular/forms';
+import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TemplateService, TemplateSection } from '../../../core/services/template.service';
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s_]/g, '')
+    .trim()
+    .replace(/\s+/g, '_');
+}
 
 @Component({
   selector: 'app-template-form',
@@ -30,6 +40,9 @@ import { TemplateService, TemplateSection } from '../../../core/services/templat
               <input type="text" formControlName="name"
                      class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm"
                      placeholder="Ej: Informe de sesion TO">
+              @if (generatedKey()) {
+                <p class="mt-1 text-xs text-gray-400">Key: {{ generatedKey() }}</p>
+              }
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700">Tipo de informe</label>
@@ -43,6 +56,13 @@ import { TemplateService, TemplateSection } from '../../../core/services/templat
                 <option value="custom">Personalizado</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-gray-700">Descripcion</label>
+            <textarea formControlName="description" rows="2"
+                      class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm"
+                      placeholder="Breve descripcion del proposito de esta plantilla..."></textarea>
           </div>
 
           <div>
@@ -97,19 +117,11 @@ import { TemplateService, TemplateSection } from '../../../core/services/templat
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs font-medium text-gray-600">Key (snake_case)</label>
-                  <input type="text" [formControlName]="'key'"
-                         class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-1.5 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
-                         placeholder="datos_paciente">
-                </div>
-                <div>
-                  <label class="block text-xs font-medium text-gray-600">Titulo</label>
-                  <input type="text" [formControlName]="'title'"
-                         class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-1.5 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
-                         placeholder="Datos del paciente">
-                </div>
+              <div>
+                <label class="block text-xs font-medium text-gray-600">Titulo</label>
+                <input type="text" [formControlName]="'title'"
+                       class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-1.5 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
+                       placeholder="Datos del paciente">
               </div>
 
               <div class="flex flex-wrap gap-4">
@@ -123,18 +135,6 @@ import { TemplateService, TemplateSection } from '../../../core/services/templat
                          class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
                   Generada por IA
                 </label>
-                <label class="flex items-center gap-2 text-sm text-gray-700">
-                  <input type="checkbox" [formControlName]="'requires_confirmation'"
-                         class="rounded border-gray-300 text-primary-600 focus:ring-primary-500">
-                  Requiere confirmacion
-                </label>
-              </div>
-
-              <div>
-                <label class="block text-xs font-medium text-gray-600">Hint para prompt (opcional)</label>
-                <textarea [formControlName]="'prompt_hint'" rows="2"
-                          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-1.5 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
-                          placeholder="Instrucciones para la IA al generar esta seccion..."></textarea>
               </div>
             </div>
           }
@@ -163,6 +163,7 @@ export class TemplateFormComponent implements OnInit {
   isEditing = signal(false);
   saving = signal(false);
   error = signal<string | null>(null);
+  generatedKey = signal<string>('');
   sections: { controls: FormGroup[]; length: number } = { controls: [], length: 0 };
 
   private templateId: string | null = null;
@@ -179,7 +180,13 @@ export class TemplateFormComponent implements OnInit {
     this.form = this.fb.group({
       name: ['', Validators.required],
       reportType: ['', Validators.required],
+      description: [''],
       specialtyTagsInput: [''],
+    });
+
+    // Auto-generate key from name
+    this.form.get('name')?.valueChanges.subscribe((name: string) => {
+      this.generatedKey.set(slugify(name || ''));
     });
 
     this.templateId = this.route.snapshot.paramMap.get('id');
@@ -191,6 +198,7 @@ export class TemplateFormComponent implements OnInit {
           this.form.patchValue({
             name: t.name,
             reportType: t.reportType,
+            description: t.description || '',
             specialtyTagsInput: t.specialtyTags.join(', '),
           });
 
@@ -244,20 +252,24 @@ export class TemplateFormComponent implements OnInit {
       .map((t: string) => t.trim())
       .filter((t: string) => t.length > 0);
 
-    const sections = this.sectionGroups.map((g) => ({
-      key: g.value.key,
-      title: g.value.title,
-      required: g.value.required,
-      ai_generated: g.value.ai_generated,
-      requires_confirmation: g.value.requires_confirmation,
-      prompt_hint: g.value.prompt_hint || null,
-    }));
+    const sections = this.sectionGroups.map((g) => {
+      const isAi = g.value.ai_generated;
+      return {
+        key: g.value.key || slugify(g.value.title),
+        title: g.value.title,
+        required: g.value.required,
+        ai_generated: isAi,
+        requires_confirmation: isAi, // auto-set when AI is on
+        prompt_hint: g.value.prompt_hint || null,
+      };
+    });
 
     if (this.isEditing()) {
       this.templateService
         .updateTemplate(this.templateId!, {
           name: raw.name,
           reportType: raw.reportType,
+          description: raw.description || undefined,
           specialtyTags,
           sections: { sections },
         })
@@ -273,6 +285,7 @@ export class TemplateFormComponent implements OnInit {
         .createTemplate({
           name: raw.name,
           reportType: raw.reportType,
+          description: raw.description || undefined,
           specialtyTags,
           sections: { sections },
         })
@@ -288,7 +301,7 @@ export class TemplateFormComponent implements OnInit {
 
   private createSectionGroup(section: TemplateSection): FormGroup {
     return this.fb.group({
-      key: [section.key, Validators.required],
+      key: [section.key],
       title: [section.title, Validators.required],
       required: [section.required],
       ai_generated: [section.ai_generated],
@@ -298,9 +311,6 @@ export class TemplateFormComponent implements OnInit {
   }
 
   private syncSections(): void {
-    // Rebuild form with section groups
-    const formValue = this.form.value;
-
     // Remove old section controls
     for (const key of Object.keys(this.form.controls)) {
       if (key.startsWith('section_')) {

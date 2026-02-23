@@ -33,7 +33,8 @@ public class TemplateService : ITemplateService
         return await query
             .OrderBy(t => t.Name)
             .Select(t => new TemplateListDto(
-                t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active
+                t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active,
+                t.IsSystemTemplate, t.Description
             ))
             .ToListAsync();
     }
@@ -57,6 +58,7 @@ public class TemplateService : ITemplateService
             ReportType = dto.ReportType,
             SpecialtyTags = dto.SpecialtyTags,
             Sections = dto.Sections,
+            Description = dto.Description,
             Version = 1,
             IsCurrent = true,
             Active = true,
@@ -92,10 +94,14 @@ public class TemplateService : ITemplateService
                 ReportType = dto.ReportType ?? template.ReportType,
                 SpecialtyTags = dto.SpecialtyTags ?? template.SpecialtyTags,
                 Sections = dto.Sections!,
+                Description = dto.Description ?? template.Description,
                 Version = template.Version + 1,
                 ParentTemplateId = template.Id,
                 IsCurrent = true,
                 Active = dto.Active ?? template.Active,
+                IsSystemTemplate = template.IsSystemTemplate,
+                AutoSelectRules = template.AutoSelectRules,
+                ExamplePreview = template.ExamplePreview,
                 CreatedBy = _tenantContext.ProfessionalId,
                 CreatedAt = DateTime.UtcNow,
                 DocxTemplateUrl = template.DocxTemplateUrl
@@ -112,6 +118,7 @@ public class TemplateService : ITemplateService
         if (dto.ReportType is not null) template.ReportType = dto.ReportType;
         if (dto.SpecialtyTags is not null) template.SpecialtyTags = dto.SpecialtyTags;
         if (dto.Active.HasValue) template.Active = dto.Active.Value;
+        if (dto.Description is not null) template.Description = dto.Description;
 
         _db.Templates.Update(template);
         await _db.SaveChangesAsync();
@@ -124,6 +131,9 @@ public class TemplateService : ITemplateService
         var template = await _db.Templates
             .FirstOrDefaultAsync(t => t.Id == id && t.TenantId == _tenantContext.TenantId && t.IsCurrent)
             ?? throw new NotFoundException("Template", id);
+
+        if (template.IsSystemTemplate)
+            throw new DomainException("No se puede eliminar una plantilla del sistema.");
 
         // Soft delete — desactivar en vez de eliminar porque reportes existentes pueden referenciarla
         template.Active = false;
@@ -148,6 +158,11 @@ public class TemplateService : ITemplateService
             ReportType = template.ReportType,
             SpecialtyTags = [.. template.SpecialtyTags],
             Sections = sectionsCopy,
+            Description = template.Description,
+            AutoSelectRules = template.AutoSelectRules is not null
+                ? JsonDocument.Parse(template.AutoSelectRules.RootElement.GetRawText())
+                : null,
+            ExamplePreview = template.ExamplePreview,
             Version = 1,
             IsCurrent = true,
             Active = true,
@@ -161,6 +176,89 @@ public class TemplateService : ITemplateService
         return ToDetailDto(duplicate);
     }
 
+    public async Task<IReadOnlyList<TemplateListDto>> GetSystemTemplatesAsync()
+    {
+        return await _db.Templates
+            .IgnoreQueryFilters()
+            .Where(t => t.IsSystemTemplate && t.IsCurrent && t.Active)
+            .OrderBy(t => t.Name)
+            .Select(t => new TemplateListDto(
+                t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active,
+                t.IsSystemTemplate, t.Description
+            ))
+            .ToListAsync();
+    }
+
+    public async Task<TemplateDetailDto> CustomizeSystemTemplateAsync(Guid systemTemplateId)
+    {
+        var systemTemplate = await _db.Templates
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(t => t.Id == systemTemplateId && t.IsSystemTemplate && t.IsCurrent && t.Active)
+            ?? throw new NotFoundException("System template", systemTemplateId);
+
+        // Check if tenant already has a customization of this template
+        var existing = await _db.Templates
+            .FirstOrDefaultAsync(t =>
+                t.TenantId == _tenantContext.TenantId &&
+                t.ParentTemplateId == systemTemplateId &&
+                t.IsCurrent && t.Active);
+
+        if (existing is not null)
+            return ToDetailDto(existing);
+
+        var sectionsCopy = JsonDocument.Parse(systemTemplate.Sections.RootElement.GetRawText());
+
+        var customized = new Template
+        {
+            Id = Guid.NewGuid(),
+            TenantId = _tenantContext.TenantId,
+            Name = systemTemplate.Name,
+            ReportType = systemTemplate.ReportType,
+            SpecialtyTags = [.. systemTemplate.SpecialtyTags],
+            Sections = sectionsCopy,
+            Description = systemTemplate.Description,
+            AutoSelectRules = systemTemplate.AutoSelectRules is not null
+                ? JsonDocument.Parse(systemTemplate.AutoSelectRules.RootElement.GetRawText())
+                : null,
+            ExamplePreview = systemTemplate.ExamplePreview,
+            ParentTemplateId = systemTemplateId,
+            Version = 1,
+            IsCurrent = true,
+            Active = true,
+            CreatedBy = _tenantContext.ProfessionalId,
+            CreatedAt = DateTime.UtcNow,
+            DocxTemplateUrl = systemTemplate.DocxTemplateUrl
+        };
+
+        _db.Templates.Add(customized);
+        await _db.SaveChangesAsync();
+
+        return ToDetailDto(customized);
+    }
+
+    public async Task<TemplateDetailDto> ResetToSystemTemplateAsync(Guid customTemplateId)
+    {
+        var customTemplate = await _db.Templates
+            .FirstOrDefaultAsync(t =>
+                t.Id == customTemplateId &&
+                t.TenantId == _tenantContext.TenantId &&
+                t.ParentTemplateId != null &&
+                t.IsCurrent)
+            ?? throw new NotFoundException("Custom template", customTemplateId);
+
+        var systemTemplate = await _db.Templates
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(t => t.Id == customTemplate.ParentTemplateId && t.IsSystemTemplate)
+            ?? throw new DomainException("La plantilla padre del sistema no fue encontrada.");
+
+        // Deactivate the custom copy
+        customTemplate.Active = false;
+        _db.Templates.Update(customTemplate);
+        await _db.SaveChangesAsync();
+
+        return ToDetailDto(systemTemplate);
+    }
+
     private static TemplateDetailDto ToDetailDto(Template template)
     {
         return new TemplateDetailDto(
@@ -172,7 +270,11 @@ public class TemplateService : ITemplateService
             template.IsCurrent,
             template.Sections,
             template.DocxTemplateUrl,
-            template.Active
+            template.Active,
+            template.IsSystemTemplate,
+            template.Description,
+            template.AutoSelectRules,
+            template.ExamplePreview
         );
     }
 }
