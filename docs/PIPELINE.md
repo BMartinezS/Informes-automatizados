@@ -1,4 +1,10 @@
-# PIPELINE.md — Pipeline de Generación de Informes (7 Pasos)
+# PIPELINE.md — ⚠️ DEPRECADO
+
+> **Este documento está DEPRECADO.** El pipeline batch de 7 pasos fue reemplazado por generación inline dentro del editor copiloto (Living Builder). Los párrafos se generan uno a uno mediante llamadas directas a OpenAI. NO implementar lo descrito abajo.
+
+---
+
+# (Archivo original — solo referencia histórica)
 
 ## Vista General
 

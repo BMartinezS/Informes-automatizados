@@ -64,6 +64,12 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
                  class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
                 Editar
               </a>
+              @if (t.parentTemplateId) {
+                <button (click)="onReset()"
+                        class="px-4 py-2 border border-amber-300 rounded-lg text-sm font-medium text-amber-700 hover:bg-amber-50">
+                  Restaurar base
+                </button>
+              }
             }
             <button (click)="onDuplicate()"
                     class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
@@ -181,6 +187,15 @@ export class TemplateDetailComponent implements OnInit {
     const t = this.template();
     if (!t) return;
     this.templateService.customizeTemplate(t.id).subscribe({
+      next: (res) => this.router.navigate(['/templates', res.data.id]),
+    });
+  }
+
+  onReset(): void {
+    const t = this.template();
+    if (!t) return;
+    if (!confirm('¿Restaurar esta plantilla a la version base del sistema? Se perderan las personalizaciones.')) return;
+    this.templateService.resetTemplate(t.id).subscribe({
       next: (res) => this.router.navigate(['/templates', res.data.id]),
     });
   }

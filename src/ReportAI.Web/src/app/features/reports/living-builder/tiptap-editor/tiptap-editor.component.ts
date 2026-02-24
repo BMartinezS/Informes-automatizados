@@ -34,7 +34,7 @@ import { ApiResponse } from '../../../../core/services/patient.service';
 import { PatientDataCard } from './extensions/patient-data-card.extension';
 import { InstrumentTable } from './extensions/instrument-table.extension';
 import { ObjectiveSummary } from './extensions/objective-summary.extension';
-import { AiParagraph } from './extensions/ai-paragraph.extension';
+import { AiParagraph, AiParagraphOptions } from './extensions/ai-paragraph.extension';
 import { PageBreak } from './extensions/page-break.extension';
 import { GhostText, setGhostText } from './extensions/ghost-text.extension';
 import { SessionReference } from './extensions/session-reference.extension';
@@ -42,11 +42,13 @@ import { RubricBlock } from './extensions/rubric-block.extension';
 import { AiToolbarComponent, AiActionEvent } from './ai-toolbar/ai-toolbar.component';
 import { SlashCommands, SlashCommand, filterSlashCommands } from './extensions/slash-commands.extension';
 import { SlashCommandMenuComponent } from './slash-command-menu/slash-command-menu.component';
+import { TemplateSection } from './extensions/template-section.extension';
+import { TableToolbarComponent } from './table-toolbar/table-toolbar.component';
 
 @Component({
   selector: 'app-tiptap-editor',
   standalone: true,
-  imports: [CommonModule, NgxTiptapModule, AiToolbarComponent, SlashCommandMenuComponent],
+  imports: [CommonModule, NgxTiptapModule, AiToolbarComponent, SlashCommandMenuComponent, TableToolbarComponent],
   template: `
     @if (editor) {
       <!-- Formatting toolbar -->
@@ -286,13 +288,18 @@ import { SlashCommandMenuComponent } from './slash-command-menu/slash-command-me
       </div>
 
       <!-- Editor content area -->
-      <div
-        tiptapEditor
-        [editor]="editor"
-        (dragover)="onDragOver($event)"
-        (drop)="onDrop($event)"
-        class="prose prose-sm max-w-none bg-white p-6 min-h-[400px] focus:outline-none overflow-y-auto"
-      ></div>
+      <div class="relative flex-1 min-h-0 overflow-y-auto">
+        <!-- Table toolbar (appears when cursor is inside a table) -->
+        <app-table-toolbar [editor]="editor" />
+
+        <div
+          tiptapEditor
+          [editor]="editor"
+          (dragover)="onDragOver($event)"
+          (drop)="onDrop($event)"
+          class="prose prose-sm max-w-none bg-white p-6 min-h-full focus:outline-none"
+        ></div>
+      </div>
 
       <!-- Slash command menu -->
       <app-slash-command-menu
@@ -315,7 +322,10 @@ import { SlashCommandMenuComponent } from './slash-command-menu/slash-command-me
   `,
   styles: [`
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
       border: 1px solid #e5e7eb;
       border-radius: 0.5rem;
       overflow: hidden;
@@ -433,6 +443,29 @@ import { SlashCommandMenuComponent } from './slash-command-menu/slash-command-me
       border-radius: 0.25rem;
       margin: 0.75rem 0;
     }
+
+    /* Template section styling */
+    :host ::ng-deep .tiptap .template-section {
+      position: relative;
+      margin: 1rem 0;
+    }
+
+    :host ::ng-deep .tiptap .template-section-header {
+      user-select: none;
+      pointer-events: auto;
+    }
+
+    :host ::ng-deep .tiptap .template-section-content {
+      min-height: 2rem;
+    }
+
+    :host ::ng-deep .tiptap .template-section-content p.is-editor-empty:first-child::before {
+      content: 'Escriba el contenido de esta sección...';
+      float: left;
+      color: #9ca3af;
+      pointer-events: none;
+      height: 0;
+    }
   `],
 })
 export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
@@ -498,10 +531,13 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
         PatientDataCard,
         InstrumentTable,
         ObjectiveSummary,
-        AiParagraph,
+        AiParagraph.configure({
+          onGenerate: (prompt: string) => this.generateAiParagraph(prompt),
+        }),
         PageBreak,
         SessionReference,
         RubricBlock,
+        TemplateSection,
         SlashCommands.configure({
           callbacks: {
             onActivate: ({ query, position, from }) => {
@@ -568,10 +604,10 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
         debounceTime(2500),
         filter(text => text.trim().length > 20),
         filter(() => !!this.reportId),
-        switchMap(textBeforeCursor =>
+        switchMap(textBefore =>
           this.http.post<ApiResponse<{ suggestion: string }>>(
             `${this.apiUrl}/reports/${this.reportId}/ai/complete`,
-            { textBeforeCursor }
+            { textBefore }
           ).pipe(catchError(() => of(null)))
         ),
         takeUntil(this.destroy$),
@@ -701,6 +737,9 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
       case 'horizontalRule':
         this.editor.chain().focus().setHorizontalRule().run();
         return;
+      case 'aiParagraph':
+        this.editor.chain().focus().insertAiParagraph().run();
+        return;
     }
 
     // For block types handled by the parent (living-builder), emit the event
@@ -747,14 +786,50 @@ export class TiptapEditorComponent implements OnInit, OnDestroy, OnChanges {
   /**
    * Public method for parent components to insert content at the current cursor position.
    * Accepts TipTap-compatible content (JSON nodes, HTML string, or plain text).
+   * If the cursor is deeply nested (e.g. inside a list or table), moves it to a
+   * top-level position first so that block-level nodes can be inserted.
    */
   insertContent(content: any): void {
-    if (this.editor) {
+    if (!this.editor) return;
+
+    const { state } = this.editor;
+    const { $from } = state.selection;
+
+    // If cursor is nested beyond depth 1 (inside lists, tables, etc.),
+    // move to the end of the nearest top-level node before inserting.
+    if ($from.depth > 1) {
+      const topNodePos = $from.start(1);
+      const topNode = $from.node(1);
+      const afterTopNode = topNodePos + topNode.nodeSize - 1;
+      this.editor
+        .chain()
+        .focus()
+        .insertContentAt(afterTopNode, content)
+        .run();
+    } else {
       this.editor.chain().focus().insertContent(content).run();
     }
   }
 
   focus(): void {
     this.editor?.commands.focus();
+  }
+
+  private generateAiParagraph(prompt: string): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      if (!this.reportId) {
+        reject(new Error('No report ID'));
+        return;
+      }
+      this.http
+        .post<ApiResponse<{ result: string; durationMs: number }>>(
+          `${this.apiUrl}/reports/${this.reportId}/ai/generate-paragraph`,
+          { instruction: prompt, contextHint: null }
+        )
+        .subscribe({
+          next: (res) => resolve(res.data.result),
+          error: (err) => reject(err),
+        });
+    });
   }
 }

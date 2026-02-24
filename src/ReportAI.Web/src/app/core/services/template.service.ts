@@ -12,12 +12,16 @@ export interface TemplateListDto {
   isCurrent: boolean;
   active: boolean;
   isSystemTemplate: boolean;
+  parentTemplateId: string | null;
   description: string | null;
+  sectionCount: number;
+  examplePreview: string | null;
 }
 
 export interface TemplateSection {
   key: string;
   title: string;
+  description: string | null;
   required: boolean;
   ai_generated: boolean;
   requires_confirmation: boolean;
@@ -35,6 +39,7 @@ export interface TemplateDetailDto {
   docxTemplateUrl: string | null;
   active: boolean;
   isSystemTemplate: boolean;
+  parentTemplateId: string | null;
   description: string | null;
   autoSelectRules: Record<string, any> | null;
   examplePreview: string | null;

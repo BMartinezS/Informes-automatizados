@@ -56,7 +56,21 @@
       "Bash(node -e:*)",
       "Bash(cd:*)",
       "Bash(tail:*)",
-      "Bash(grep:*)"
+      "Bash(grep:*)",
+      "WebSearch",
+      "WebFetch(domain:aster-enviro.com)",
+      "WebFetch(domain:www.sea.gob.cl)",
+      "WebFetch(domain:www.reporteminero.cl)",
+      "WebFetch(domain:abogadosgold.com)",
+      "WebFetch(domain:www.ex-ante.cl)",
+      "WebFetch(domain:enviromodeling.cl)",
+      "WebFetch(domain:gokcecapital.com)",
+      "mcp__chrome-devtools__get_console_message",
+      "Bash(cd D:\\\\Proyectos personales\\\\sistema-informes-automatizados)",
+      "Bash(cd D:\\\\Proyectos personales\\\\sistema-informes-automatizados:*)",
+      "Bash(printf {\"model\":\"gpt-5-nano\",\"messages\":[{\"role\":\"system\",\"content\":\"Di hola en espanol. Responde solo con el saludo.\"},{\"role\":\"user\",\"content\":\"Saluda\"}],\"max_completion_tokens\":8192}:*)",
+      "Bash(sleep 2:*)",
+      "Bash(printf '{\"email\":\"admin@neuroini.cl\",\"password\":\"Demo1234\\\\\\\\u0021\"}' | curl -s -X POST http://localhost:5000/api/v1/auth/login -H \"Content-Type: application/json\" -d @- 2>&1)"
     ]
   }
 }

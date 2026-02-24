@@ -66,7 +66,10 @@ public record TemplateListDto(
     bool IsCurrent,
     bool Active,
     bool IsSystemTemplate,
-    string? Description
+    Guid? ParentTemplateId,
+    string? Description,
+    int SectionCount = 0,
+    string? ExamplePreview = null
 );
 
 public record TemplateDetailDto(
@@ -80,6 +83,7 @@ public record TemplateDetailDto(
     string? DocxTemplateUrl,
     bool Active,
     bool IsSystemTemplate,
+    Guid? ParentTemplateId,
     string? Description,
     JsonDocument? AutoSelectRules,
     string? ExamplePreview

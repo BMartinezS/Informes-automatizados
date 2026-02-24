@@ -97,7 +97,7 @@ services:
       bash -c "
         echo 'Esperando que la API aplique migraciones...'
         sleep 15
-        for f in /scripts/seed-instruments.sql /scripts/seed-dictionary.sql /scripts/seed-demo.sql; do
+        for f in /scripts/seed-instruments.sql /scripts/seed-dictionary.sql /scripts/seed-templates-v2.sql /scripts/seed-demo.sql; do
           if [ -f $$f ]; then
             echo \"Ejecutando $$f...\"
             PGPASSWORD=dev_password psql -h db -U reportai -d reportai -f $$f || true

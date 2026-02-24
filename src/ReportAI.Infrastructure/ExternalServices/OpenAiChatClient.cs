@@ -21,12 +21,22 @@ public class OpenAiChatClient : ILlmClient
         _http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
     }
 
+    private static readonly string[] ReasoningModelPrefixes = ["o1", "o3", "o4", "gpt-5"];
+
+    private static bool IsReasoningModel(string model) =>
+        ReasoningModelPrefixes.Any(p => model.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+
     public async Task<string> CompleteAsync(string model, string systemPrompt, string userMessage, int maxTokens = 4096, CancellationToken ct = default)
     {
+        // Reasoning models (o1, o3, gpt-5-*) use reasoning_tokens that consume the
+        // max_completion_tokens budget. Reserve extra headroom so the model can both
+        // reason AND produce output tokens.
+        var effectiveMaxTokens = IsReasoningModel(model) ? maxTokens * 4 : maxTokens;
+
         var request = new
         {
             model,
-            max_completion_tokens = maxTokens,
+            max_completion_tokens = effectiveMaxTokens,
             messages = new object[]
             {
                 new { role = "system", content = systemPrompt },
@@ -34,7 +44,7 @@ public class OpenAiChatClient : ILlmClient
             }
         };
 
-        _logger.LogInformation("OpenAI request: model={Model}, maxTokens={MaxTokens}", model, maxTokens);
+        _logger.LogInformation("OpenAI request: model={Model}, maxTokens={MaxTokens} (effective={EffectiveMaxTokens})", model, maxTokens, effectiveMaxTokens);
 
         var response = await _http.PostAsJsonAsync("v1/chat/completions", request, ct);
         if (!response.IsSuccessStatusCode)
@@ -47,7 +57,14 @@ public class OpenAiChatClient : ILlmClient
         var result = await response.Content.ReadFromJsonAsync<ChatCompletionResponse>(ct);
         var content = result?.Choices?.FirstOrDefault()?.Message?.Content ?? string.Empty;
 
-        _logger.LogInformation("OpenAI response: model={Model}, usage={Usage}", model, result?.Usage?.TotalTokens);
+        var reasoningTokens = result?.Usage?.CompletionTokensDetails?.ReasoningTokens ?? 0;
+        _logger.LogInformation("OpenAI response: model={Model}, total={Usage}, reasoning={ReasoningTokens}, content_length={ContentLength}",
+            model, result?.Usage?.TotalTokens, reasoningTokens, content.Length);
+
+        if (string.IsNullOrEmpty(content) && reasoningTokens > 0)
+        {
+            _logger.LogWarning("OpenAI returned empty content with {ReasoningTokens} reasoning tokens — model may need higher max_completion_tokens", reasoningTokens);
+        }
 
         return content;
     }
@@ -77,5 +94,14 @@ public class OpenAiChatClient : ILlmClient
     {
         [JsonPropertyName("total_tokens")]
         public int TotalTokens { get; set; }
+
+        [JsonPropertyName("completion_tokens_details")]
+        public CompletionTokensDetails? CompletionTokensDetails { get; set; }
+    }
+
+    private class CompletionTokensDetails
+    {
+        [JsonPropertyName("reasoning_tokens")]
+        public int ReasoningTokens { get; set; }
     }
 }

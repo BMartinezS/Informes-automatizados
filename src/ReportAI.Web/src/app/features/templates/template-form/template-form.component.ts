@@ -124,6 +124,13 @@ function slugify(text: string): string {
                        placeholder="Datos del paciente">
               </div>
 
+              <div>
+                <label class="block text-xs font-medium text-gray-600">Descripcion</label>
+                <input type="text" [formControlName]="'description'"
+                       class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-1.5 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
+                       placeholder="Breve descripcion de lo que se espera en esta seccion">
+              </div>
+
               <div class="flex flex-wrap gap-4">
                 <label class="flex items-center gap-2 text-sm text-gray-700">
                   <input type="checkbox" [formControlName]="'required'"
@@ -219,6 +226,7 @@ export class TemplateFormComponent implements OnInit {
       this.createSectionGroup({
         key: '',
         title: '',
+        description: null,
         required: true,
         ai_generated: false,
         requires_confirmation: false,
@@ -257,6 +265,7 @@ export class TemplateFormComponent implements OnInit {
       return {
         key: g.value.key || slugify(g.value.title),
         title: g.value.title,
+        description: g.value.description || null,
         required: g.value.required,
         ai_generated: isAi,
         requires_confirmation: isAi, // auto-set when AI is on
@@ -303,6 +312,7 @@ export class TemplateFormComponent implements OnInit {
     return this.fb.group({
       key: [section.key],
       title: [section.title, Validators.required],
+      description: [section.description || ''],
       required: [section.required],
       ai_generated: [section.ai_generated],
       requires_confirmation: [section.requires_confirmation],

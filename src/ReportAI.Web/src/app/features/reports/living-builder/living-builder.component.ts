@@ -1,12 +1,17 @@
 import { Component, OnInit, OnDestroy, ViewChild, signal, computed } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LivingBuilderService, DocumentContentDto } from '../../../core/services/living-builder.service';
+import { TemplateService, TemplateDetailDto } from '../../../core/services/template.service';
 import { ApiResponse } from '../../../core/services/patient.service';
 import { BuilderContextDto, FinalizeBuilderResult } from '../../../core/services/report-builder.service';
 import { ContextSearchResult } from '../../../core/services/context-search.service';
+import { TemplateSectionStatus } from './tiptap-editor/extensions/template-section.extension';
 import { TiptapEditorComponent } from './tiptap-editor/tiptap-editor.component';
 import { BlocksSidebarComponent, BlockInsertEvent } from './blocks-sidebar/blocks-sidebar.component';
 import { SmartContextPanelComponent } from './smart-context-panel/smart-context-panel.component';
+import { SectionNavigatorComponent, SectionNavItem } from './section-navigator/section-navigator.component';
+import { AudioCaptureComponent } from './audio-capture/audio-capture.component';
+import { buildInitialDocument } from './template-to-document';
 
 @Component({
   selector: 'app-living-builder',
@@ -16,6 +21,8 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
     TiptapEditorComponent,
     BlocksSidebarComponent,
     SmartContextPanelComponent,
+    SectionNavigatorComponent,
+    AudioCaptureComponent,
   ],
   template: `
     <div class="h-screen flex flex-col bg-gray-50">
@@ -46,6 +53,11 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
         </div>
 
         <div class="flex items-center gap-4">
+          <!-- Audio capture (structured mode only) -->
+          @if (isStructuredMode()) {
+            <app-audio-capture (transcriptionReady)="onTranscriptionReady($event)" />
+          }
+
           <!-- Autosave indicator -->
           <div class="flex items-center gap-2 text-sm">
             @if (livingBuilder.isSaving()) {
@@ -84,16 +96,24 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
         </div>
       } @else {
         <div class="flex-1 flex min-h-0">
-          <!-- Left panel: Blocks sidebar (1/5) -->
+          <!-- Left panel: Section navigator (structured) or Blocks sidebar (free) -->
           <aside class="w-1/5 flex-shrink-0 border-r border-gray-200 bg-white overflow-y-auto">
-            <app-blocks-sidebar
-              [context]="livingBuilder.builderContext()"
-              (insertBlock)="handleBlockInsert($event)"
-            />
+            @if (isStructuredMode()) {
+              <app-section-navigator
+                [sections]="sectionNavItems()"
+                [activeSectionKey]="activeSectionKey()"
+                (navigateTo)="scrollToSection($event)"
+              />
+            } @else {
+              <app-blocks-sidebar
+                [context]="livingBuilder.builderContext()"
+                (insertBlock)="handleBlockInsert($event)"
+              />
+            }
           </aside>
 
           <!-- Center panel: TipTap editor (3/5) -->
-          <main class="w-3/5 flex flex-col min-h-0 relative">
+          <main class="w-3/5 flex flex-col min-h-0 overflow-hidden relative">
             <app-tiptap-editor
               [initialContent]="livingBuilder.editorContent()"
               [reportId]="livingBuilder.reportId() || ''"
@@ -101,8 +121,8 @@ import { SmartContextPanelComponent } from './smart-context-panel/smart-context-
               (blockDrop)="handleBlockInsert($event)"
             />
 
-            <!-- Onboarding overlay (shown when editor is empty) -->
-            @if (showOnboarding()) {
+            <!-- Onboarding overlay (free mode only, shown when editor is empty) -->
+            @if (!isStructuredMode() && showOnboarding()) {
               <div class="absolute inset-0 flex items-center justify-center bg-white/80 z-10">
                 <div class="text-center max-w-sm">
                   <div class="mx-auto w-14 h-14 rounded-full bg-primary-50 flex items-center justify-center mb-4">
@@ -179,6 +199,12 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
   editorText = signal('');
   showOnboarding = signal(true);
 
+  // Structured mode signals
+  template = signal<TemplateDetailDto | null>(null);
+  activeSectionKey = signal('');
+
+  isStructuredMode = computed(() => !!this.template());
+
   patientId = computed(() => {
     const ctx = this.livingBuilder.builderContext();
     return ctx?.patient?.id || '';
@@ -194,10 +220,11 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     intervention_plan: 'Plan de intervencion',
   };
 
-  // Store the report type for the title
   private reportType = signal<string>('');
 
   reportTitle = computed(() => {
+    const t = this.template();
+    if (t?.name) return t.name;
     const type = this.reportType();
     return this.reportTypeLabels[type] || 'Informe';
   });
@@ -207,14 +234,32 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     return ctx?.patient?.initials || ctx?.patient?.code || null;
   });
 
+  sectionNavItems = computed((): SectionNavItem[] => {
+    const t = this.template();
+    if (!t?.sections?.sections) return [];
+
+    const content = this.livingBuilder.editorContent();
+    const statusMap = this.extractSectionStatuses(content);
+
+    return t.sections.sections.map((s) => ({
+      key: s.key,
+      title: s.title,
+      status: statusMap.get(s.key) || 'empty',
+      required: s.required,
+      aiGenerated: s.ai_generated,
+    }));
+  });
+
   constructor(
     public livingBuilder: LivingBuilderService,
+    private templateService: TemplateService,
     private route: ActivatedRoute,
     private router: Router
   ) {}
 
   ngOnInit(): void {
     const reportId = this.route.snapshot.paramMap.get('reportId') || '';
+    const templateId = this.route.snapshot.queryParamMap.get('templateId') || '';
 
     if (!reportId) {
       this.router.navigate(['/reports']);
@@ -225,13 +270,19 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     this.livingBuilder.reportId.set(reportId);
     this.livingBuilder.isLoading.set(true);
 
+    // Load template if templateId is provided (enters structured mode)
+    if (templateId) {
+      this.templateService.getTemplate(templateId).subscribe({
+        next: (res) => this.template.set(res.data),
+      });
+    }
+
     // Load context and content in parallel
     this.loadContext(reportId);
-    this.loadContent(reportId);
+    this.loadContent(reportId, templateId);
   }
 
   ngOnDestroy(): void {
-    // Force save any pending changes before leaving
     if (this.livingBuilder.isDirty()) {
       this.livingBuilder.forceSave();
     }
@@ -242,6 +293,11 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
   handleContentChange(event: { json: any; text: string }): void {
     this.livingBuilder.triggerAutosave(event.json, event.text);
     this.editorText.set(event.text);
+
+    // Track section statuses in structured mode
+    if (this.isStructuredMode()) {
+      this.updateSectionStatusesFromContent(event.json);
+    }
   }
 
   handleInsertContext(result: ContextSearchResult): void {
@@ -261,7 +317,6 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
   handleBlockInsert(block: BlockInsertEvent): void {
     if (!this.tiptapEditor) return;
 
-    // Special case: image block triggers file picker in the editor
     if (block.type === 'image') {
       this.tiptapEditor.triggerImageUpload();
       return;
@@ -271,62 +326,6 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     const content = this.mapBlockToContent(block.type, ctx);
     if (content) {
       this.tiptapEditor.insertContent(content);
-    }
-  }
-
-  private mapBlockToContent(blockType: string, ctx: BuilderContextDto | null): any {
-    switch (blockType) {
-      case 'patientDataCard':
-        return {
-          type: 'patientDataCard',
-          attrs: {
-            data: ctx?.patient || {},
-          },
-        };
-
-      case 'instrumentTable': {
-        // Flatten instruments from all sessions
-        const allInstruments = ctx?.sessions?.flatMap(s => s.instruments) || [];
-        return {
-          type: 'instrumentTable',
-          attrs: {
-            data: allInstruments,
-          },
-        };
-      }
-
-      case 'objectiveSummary':
-        return {
-          type: 'objectiveSummary',
-          attrs: {
-            data: ctx?.activeObjectives || [],
-          },
-        };
-
-      case 'aiParagraph':
-        return {
-          type: 'aiParagraph',
-          attrs: { generated: true },
-          content: [{ type: 'text', text: 'Escriba una instruccion o edite este parrafo...' }],
-        };
-
-      case 'paragraph':
-        return {
-          type: 'paragraph',
-        };
-
-      case 'horizontalRule':
-        return {
-          type: 'horizontalRule',
-        };
-
-      case 'pageBreak':
-        return {
-          type: 'pageBreak',
-        };
-
-      default:
-        return null;
     }
   }
 
@@ -340,11 +339,26 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     this.tiptapEditor?.focus();
   }
 
+  // --- Structured mode methods ---
+
+  scrollToSection(key: string): void {
+    this.activeSectionKey.set(key);
+    const sectionEl = document.querySelector(`[data-section-key="${key}"]`);
+    if (sectionEl) {
+      sectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  onTranscriptionReady(text: string): void {
+    if (this.tiptapEditor && text) {
+      this.tiptapEditor.insertContent(text);
+    }
+  }
+
   finalize(): void {
     const reportId = this.livingBuilder.reportId();
     if (!reportId) return;
 
-    // Force save before finalizing
     if (this.livingBuilder.isDirty()) {
       this.livingBuilder.forceSave();
     }
@@ -373,14 +387,64 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
 
   // --- Private methods ---
 
+  private mapBlockToContent(blockType: string, ctx: BuilderContextDto | null): any {
+    switch (blockType) {
+      case 'patientDataCard':
+        return {
+          type: 'patientDataCard',
+          attrs: {
+            data: ctx?.patient || {},
+          },
+        };
+
+      case 'instrumentTable': {
+        const allInstruments = ctx?.sessions?.flatMap(s => s.instruments) || [];
+        return {
+          type: 'instrumentTable',
+          attrs: {
+            data: allInstruments,
+          },
+        };
+      }
+
+      case 'objectiveSummary':
+        return {
+          type: 'objectiveSummary',
+          attrs: {
+            data: ctx?.activeObjectives || [],
+          },
+        };
+
+      case 'aiParagraph':
+        return {
+          type: 'aiParagraph',
+          attrs: { prompt: '', status: 'idle', result: '' },
+        };
+
+      case 'paragraph':
+        return {
+          type: 'paragraph',
+        };
+
+      case 'horizontalRule':
+        return {
+          type: 'horizontalRule',
+        };
+
+      case 'pageBreak':
+        return {
+          type: 'pageBreak',
+        };
+
+      default:
+        return null;
+    }
+  }
+
   private loadContext(reportId: string): void {
     this.livingBuilder.loadContext(reportId).subscribe({
       next: (res: ApiResponse<BuilderContextDto>) => {
         this.livingBuilder.builderContext.set(res.data);
-
-        // Extract report type from context if available
-        // The report type may come from the context metadata or
-        // we can derive it from the report itself
       },
       error: () => {
         this.errorMsg.set('Error al cargar el contexto del informe.');
@@ -389,22 +453,112 @@ export class LivingBuilderComponent implements OnInit, OnDestroy {
     });
   }
 
-  private loadContent(reportId: string): void {
+  private loadContent(reportId: string, templateId: string): void {
     this.livingBuilder.loadContent(reportId).subscribe({
       next: (res: ApiResponse<DocumentContentDto>) => {
-        this.livingBuilder.editorContent.set(res.data.content);
-        this.livingBuilder.isLoading.set(false);
-
-        // Hide onboarding if there's existing content with nodes beyond an empty paragraph
         const doc = res.data.content;
-        if (doc?.content?.length > 1 || (doc?.content?.length === 1 && doc.content[0].content?.length > 0)) {
-          this.showOnboarding.set(false);
+
+        if (templateId) {
+          // Structured mode: check if there's real content (templateSection nodes)
+          const hasContent = doc?.content?.length > 1 ||
+            (doc?.content?.length === 1 && doc.content[0].type === 'templateSection');
+
+          if (hasContent) {
+            this.livingBuilder.editorContent.set(doc);
+            this.livingBuilder.isLoading.set(false);
+          } else {
+            this.generateInitialDocument(reportId, templateId);
+          }
+        } else {
+          // Free mode: load existing content
+          this.livingBuilder.editorContent.set(doc);
+          this.livingBuilder.isLoading.set(false);
+
+          // Hide onboarding if there's existing content
+          if (doc?.content?.length > 1 || (doc?.content?.length === 1 && doc.content[0].content?.length > 0)) {
+            this.showOnboarding.set(false);
+          }
         }
       },
       error: () => {
-        // Content might not exist yet for a new report, which is OK
-        this.livingBuilder.isLoading.set(false);
+        if (templateId) {
+          this.generateInitialDocument(reportId, templateId);
+        } else {
+          this.livingBuilder.isLoading.set(false);
+        }
       },
     });
+  }
+
+  private generateInitialDocument(reportId: string, templateId: string): void {
+    const t = this.template();
+
+    if (t) {
+      this.setInitialDocumentFromTemplate(t, reportId);
+      return;
+    }
+
+    // Template not loaded yet — wait for it
+    if (templateId) {
+      this.templateService.getTemplate(templateId).subscribe({
+        next: (res) => {
+          this.template.set(res.data);
+          this.setInitialDocumentFromTemplate(res.data, reportId);
+        },
+        error: () => {
+          this.livingBuilder.isLoading.set(false);
+        },
+      });
+    } else {
+      this.livingBuilder.isLoading.set(false);
+    }
+  }
+
+  private setInitialDocumentFromTemplate(template: TemplateDetailDto, _reportId: string): void {
+    const context = this.livingBuilder.builderContext();
+    const doc = buildInitialDocument(template, context);
+
+    this.livingBuilder.editorContent.set(doc);
+    this.livingBuilder.isLoading.set(false);
+
+    // Save the initial document
+    this.livingBuilder.triggerAutosave(doc, '');
+  }
+
+  private extractSectionStatuses(content: any): Map<string, TemplateSectionStatus> {
+    const map = new Map<string, TemplateSectionStatus>();
+    if (!content?.content) return map;
+
+    for (const node of content.content) {
+      if (node.type === 'templateSection' && node.attrs?.key) {
+        map.set(node.attrs.key, node.attrs.status || 'empty');
+      }
+    }
+    return map;
+  }
+
+  private updateSectionStatusesFromContent(content: any): void {
+    if (!content?.content) return;
+
+    for (const node of content.content) {
+      if (node.type === 'templateSection' && node.attrs?.key) {
+        const hasText = this.nodeHasTextContent(node);
+        const currentStatus = node.attrs.status;
+
+        if (currentStatus === 'empty' && hasText) {
+          node.attrs.status = 'editing';
+        }
+      }
+    }
+  }
+
+  private nodeHasTextContent(node: any): boolean {
+    if (node.text && node.text.trim().length > 0) return true;
+    if (node.content) {
+      for (const child of node.content) {
+        if (this.nodeHasTextContent(child)) return true;
+      }
+    }
+    return false;
   }
 }

@@ -28,12 +28,19 @@ public class InstrumentService : IInstrumentService
             query = query.Where(i => i.SpecialtyTags.Contains(specialty));
         }
 
-        return await query
-            .OrderBy(i => i.Name)
+        var all = await query
+            .OrderBy(i => i.Id)
             .Select(i => new InstrumentListDto(
                 i.Id, i.Name, i.Category, i.SpecialtyTags, i.Description, i.Active
             ))
             .ToListAsync();
+
+        // Deduplicate by name, keeping the first (lowest Id) entry
+        return all
+            .GroupBy(i => i.Name)
+            .Select(g => g.First())
+            .OrderBy(i => i.Name)
+            .ToList();
     }
 
     public async Task<InstrumentDetailDto> GetInstrumentByIdAsync(Guid id)

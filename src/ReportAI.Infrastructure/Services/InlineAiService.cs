@@ -122,7 +122,7 @@ CONTEXTO CLÍNICO:
 {(ragContext != null ? $"DATOS RELACIONADOS:\n{ragContext}\n" : "")}
 Continúa el texto:";
 
-        var result = await _llm.CompleteAsync(_models.LightModel, systemPrompt, userMessage, 100, ct);
+        var result = await _llm.CompleteAsync(_models.FastModel, systemPrompt, userMessage, 100, ct);
 
         sw.Stop();
         return new AutocompleteResponse(result.Trim(), sw.ElapsedMilliseconds);

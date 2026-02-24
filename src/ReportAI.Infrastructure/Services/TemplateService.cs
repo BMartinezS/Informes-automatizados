@@ -30,19 +30,29 @@ public class TemplateService : ITemplateService
         if (!string.IsNullOrWhiteSpace(specialty))
             query = query.Where(t => t.SpecialtyTags.Contains(specialty));
 
-        return await query
+        var templates = await query
             .OrderBy(t => t.Name)
-            .Select(t => new TemplateListDto(
+            .Select(t => new {
                 t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active,
-                t.IsSystemTemplate, t.Description
-            ))
+                t.IsSystemTemplate, t.ParentTemplateId, t.Description, t.Sections, t.ExamplePreview
+            })
             .ToListAsync();
+
+        return templates.Select(t => new TemplateListDto(
+            t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active,
+            t.IsSystemTemplate, t.ParentTemplateId, t.Description,
+            CountSections(t.Sections), t.ExamplePreview
+        )).ToList();
     }
 
     public async Task<TemplateDetailDto> GetTemplateByIdAsync(Guid id)
     {
+        // Search tenant templates first, then fall back to system templates
         var template = await _db.Templates
             .FirstOrDefaultAsync(t => t.Id == id && t.TenantId == _tenantContext.TenantId)
+            ?? await _db.Templates
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(t => t.Id == id && t.IsSystemTemplate)
             ?? throw new NotFoundException("Template", id);
 
         return ToDetailDto(template);
@@ -178,15 +188,21 @@ public class TemplateService : ITemplateService
 
     public async Task<IReadOnlyList<TemplateListDto>> GetSystemTemplatesAsync()
     {
-        return await _db.Templates
+        var templates = await _db.Templates
             .IgnoreQueryFilters()
             .Where(t => t.IsSystemTemplate && t.IsCurrent && t.Active)
             .OrderBy(t => t.Name)
-            .Select(t => new TemplateListDto(
+            .Select(t => new {
                 t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active,
-                t.IsSystemTemplate, t.Description
-            ))
+                t.IsSystemTemplate, t.ParentTemplateId, t.Description, t.Sections, t.ExamplePreview
+            })
             .ToListAsync();
+
+        return templates.Select(t => new TemplateListDto(
+            t.Id, t.Name, t.ReportType, t.SpecialtyTags, t.Version, t.IsCurrent, t.Active,
+            t.IsSystemTemplate, t.ParentTemplateId, t.Description,
+            CountSections(t.Sections), t.ExamplePreview
+        )).ToList();
     }
 
     public async Task<TemplateDetailDto> CustomizeSystemTemplateAsync(Guid systemTemplateId)
@@ -259,6 +275,14 @@ public class TemplateService : ITemplateService
         return ToDetailDto(systemTemplate);
     }
 
+    private static int CountSections(JsonDocument? sections)
+    {
+        if (sections == null) return 0;
+        if (sections.RootElement.TryGetProperty("sections", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            return arr.GetArrayLength();
+        return 0;
+    }
+
     private static TemplateDetailDto ToDetailDto(Template template)
     {
         return new TemplateDetailDto(
@@ -272,6 +296,7 @@ public class TemplateService : ITemplateService
             template.DocxTemplateUrl,
             template.Active,
             template.IsSystemTemplate,
+            template.ParentTemplateId,
             template.Description,
             template.AutoSelectRules,
             template.ExamplePreview

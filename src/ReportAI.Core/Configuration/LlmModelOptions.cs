@@ -9,4 +9,7 @@ public class LlmModelOptions
 
     /// <summary>Model for lighter tasks: structuring, validation, fallbacks</summary>
     public string LightModel { get; set; } = "gpt-5-mini";
+
+    /// <summary>Fast non-reasoning model for autocomplete/ghost-text (low latency required)</summary>
+    public string FastModel { get; set; } = "gpt-4o-mini";
 }

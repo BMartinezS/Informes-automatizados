@@ -2,7 +2,7 @@
 
 ## Descripción del Proyecto
 
-Sistema SaaS multi-tenant para generación asistida por IA de informes profesionales. El producto toma notas desestructuradas de profesionales (texto, audio, formularios), las procesa a través de un pipeline de LLM de 7 pasos, y genera documentos Word/PDF profesionales con tablas, interpretaciones y formato institucional.
+Sistema SaaS multi-tenant para generación asistida por IA de informes profesionales. El producto ofrece un editor copiloto (Living Builder) donde los profesionales componen informes insertando bloques de datos, texto libre y párrafos generados por IA inline. Exporta documentos Word/PDF con tablas, interpretaciones y formato institucional.
 
 El primer cliente es NeuroIni (Instituto Neurociencias e Investigación), un centro de neurorrehabilitación en Chile. El producto está diseñado para escalar a otras verticales: psicología, fonoaudiología, educación especial, legal, trabajo social.
 
@@ -21,7 +21,7 @@ El primer cliente es NeuroIni (Instituto Neurociencias e Investigación), un cen
 - **ORM:** Entity Framework Core con PostgreSQL provider
 - **Auth:** JWT Bearer tokens + refresh tokens
 - **Realtime:** SignalR para WebSocket
-- **Background jobs:** Hangfire para pipeline de generación
+- **Background jobs:** Hangfire para tareas asíncronas
 - **Caché/Rate limiting:** Redis via StackExchange.Redis
 - **Testing:** xUnit + Moq + Testcontainers
 
@@ -33,7 +33,7 @@ El primer cliente es NeuroIni (Instituto Neurociencias e Investigación), un cen
 ### Infraestructura
 - **Contenedores:** Docker + Docker Compose para desarrollo local
 - **Archivos:** MinIO (local) / S3 (producción) para templates, audios, documentos exportados
-- **LLM:** API de OpenAI (gpt-5-mini para todos los pasos del pipeline)
+- **LLM:** API de OpenAI (gpt-5-nano para generación inline de párrafos y asistencia IA)
 - **Audio:** OpenAI Whisper API para transcripción
 - **Documentos:** Generación de DOCX vía biblioteca compatible con .NET (DocumentFormat.OpenXml o similar)
 
@@ -46,7 +46,7 @@ reportai/
 ├── docs/
 │   ├── ARCHITECTURE.md          # Arquitectura detallada
 │   ├── DATA_MODEL.md            # Modelo de datos completo
-│   ├── PIPELINE.md              # Pipeline de generación de 7 pasos
+│   ├── PIPELINE.md              # [DEPRECADO] Pipeline batch — reemplazado por editor copiloto inline
 │   ├── RAG_STRATEGY.md          # Estrategia de RAG
 │   ├── PRIVACY.md               # Política de privacidad y seguridad
 │   ├── UI_FLOWS.md              # Flujos de UI y wireframes ASCII
@@ -62,7 +62,7 @@ reportai/
 │   │   ├── Entities/
 │   │   ├── Interfaces/
 │   │   ├── Services/
-│   │   │   ├── Generation/      # Pipeline de 7 pasos
+│   │   │   ├── Generation/      # Generación inline (párrafos IA, ghost-text)
 │   │   │   ├── RAG/             # Búsqueda de contexto
 │   │   │   ├── Audio/           # Transcripción y corrección
 │   │   │   ├── Documents/       # Generación DOCX/PDF
@@ -169,22 +169,17 @@ reportai/
 - Input sanitization en todos los endpoints
 - No loggear datos de pacientes en logs de aplicación
 
-## Pipeline de Generación
+## Generación de Contenido IA
 
-El pipeline tiene 7 pasos orquestados por un servicio de background (Hangfire). Ver `docs/PIPELINE.md` para detalle completo.
+La generación de contenido ocurre **inline dentro del editor copiloto** (Living Builder), no mediante un pipeline batch.
 
-1. **Preparación de contexto** — RAG + datos de sesión (sin LLM)
-2. **Estructuración** — Organizar notas en secciones (LightModel)
-3. **Generación de tablas** — Datos tabulares desde scores (sin LLM)
-4. **Interpretación clínica** — Análisis e interpretación (StrongModel)
-5. **Redacción final** — Informe narrativo completo (StrongModel)
-6. **Generación de documento** — JSON → DOCX con OpenXml (sin LLM)
-7. **Validación automática** — Verificar consistencia (LightModel)
+- **Párrafo IA:** El profesional escribe un prompt, el sistema llama a OpenAI con contexto del paciente/sesiones y genera un párrafo que se puede Aceptar/Regenerar/Descartar.
+- **Ghost-text:** Sugerencias predictivas mientras el profesional escribe.
+- **AI Toolbar:** Acciones contextuales sobre texto seleccionado (reformular, expandir, resumir).
 
-Los modelos se configuran en `appsettings.json` sección `LlmModels`. Por defecto ambos usan `gpt-5-mini`.
+Los modelos se configuran en `appsettings.json` sección `LlmModels` (StrongModel y LightModel). Actualmente ambos usan `gpt-5-nano` (reasoning model).
 
-Cada paso tiene fallback definido. El progreso se comunica al frontend via SignalR.
-La generación es idempotente vía `generation_id` (UUID).
+> **Nota:** `docs/PIPELINE.md` describe un pipeline batch de 7 pasos que fue descartado. No implementar. El enfoque actual es generación inline dentro del editor.
 
 ## Docker Compose (desarrollo local)
 
@@ -251,7 +246,7 @@ JWT_AUDIENCE=reportai-web
 
 - Antes de implementar cualquier feature, leer el doc relevante en `docs/`
 - El modelo de datos completo está en `docs/DATA_MODEL.md` — no inventar tablas
-- El pipeline de generación está en `docs/PIPELINE.md` — respetar los 7 pasos y sus fallbacks
+- `docs/PIPELINE.md` está DEPRECADO — la generación es inline en el editor, no hay pipeline batch de 7 pasos
 - Los flujos de UI están en `docs/UI_FLOWS.md` — respetar los wireframes
 - Siempre escribir tests para lógica de negocio (servicios del Core)
 - Nunca hardcodear tenant_id, siempre obtenerlo del TenantContext

@@ -99,13 +99,31 @@ type FilterTab = 'all' | 'session' | 'evaluation' | 'progress' | 'discharge';
                 <p class="text-sm text-gray-600 mt-3 line-clamp-2">{{ template.description }}</p>
               }
 
-              <div class="flex flex-wrap gap-1 mt-3">
+              <div class="flex items-center gap-3 mt-3">
+                <span class="text-xs text-gray-500">{{ template.sectionCount }} secciones</span>
                 @for (tag of template.specialtyTags; track tag) {
                   <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800">
                     {{ tag }}
                   </span>
                 }
               </div>
+
+              @if (template.examplePreview) {
+                <div class="mt-3 pt-3 border-t border-gray-100">
+                  @if (expandedPreview() === template.id) {
+                    <button (click)="expandedPreview.set(null)"
+                            class="text-xs font-medium text-primary-600 hover:text-primary-800 mb-2">
+                      Ocultar ejemplo
+                    </button>
+                    <p class="text-xs text-gray-600 whitespace-pre-line max-h-48 overflow-y-auto">{{ template.examplePreview }}</p>
+                  } @else {
+                    <button (click)="expandedPreview.set(template.id)"
+                            class="text-xs font-medium text-primary-600 hover:text-primary-800">
+                      Ver ejemplo
+                    </button>
+                  }
+                </div>
+              }
             </div>
           }
         </div>
@@ -125,6 +143,7 @@ export class TemplateGalleryComponent implements OnInit {
   loading = signal(true);
   allTemplates = signal<TemplateListDto[]>([]);
   activeTab = signal<FilterTab>('all');
+  expandedPreview = signal<string | null>(null);
 
   tabs: { value: FilterTab; label: string }[] = [
     { value: 'all', label: 'Todos' },

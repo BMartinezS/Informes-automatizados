@@ -116,6 +116,9 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
                         <button (click)="onCustomize(template)" class="text-purple-600 hover:text-purple-900">Personalizar</button>
                       } @else {
                         <a [routerLink]="[template.id, 'edit']" class="text-primary-600 hover:text-primary-900">Editar</a>
+                        @if (template.parentTemplateId) {
+                          <button (click)="onReset(template)" class="text-amber-600 hover:text-amber-900">Restaurar</button>
+                        }
                       }
                       <button (click)="onDuplicate(template)" class="text-primary-600 hover:text-primary-900">Duplicar</button>
                       @if (!template.isSystemTemplate) {
@@ -167,6 +170,13 @@ export class TemplateListComponent implements OnInit {
 
   onCustomize(template: TemplateListDto): void {
     this.templateService.customizeTemplate(template.id).subscribe({
+      next: () => this.loadTemplates(),
+    });
+  }
+
+  onReset(template: TemplateListDto): void {
+    if (!confirm('¿Restaurar esta plantilla a la version base del sistema? Se perderan las personalizaciones.')) return;
+    this.templateService.resetTemplate(template.id).subscribe({
       next: () => this.loadTemplates(),
     });
   }

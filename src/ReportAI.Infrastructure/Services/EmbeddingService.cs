@@ -83,17 +83,20 @@ public class EmbeddingService : IEmbeddingService
     private async Task<List<EmbeddingSearchResult>> SearchByVectorAsync(
         Guid tenantId, Guid patientId, string sourceType, float[] queryVector, int limit, CancellationToken ct)
     {
-        // Use raw SQL for cosine distance search since Pgvector.EntityFrameworkCore has version conflicts
-        var vectorLiteral = "[" + string.Join(",", queryVector) + "]";
-        var sql = @"
+        // Build a pgvector literal string: '[0.1,0.2,...]'
+        var vectorLiteral = "[" + string.Join(",", queryVector.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]";
+
+        // Inline the vector literal with an explicit cast to avoid real[] <=> vector mismatch.
+        // The other parameters remain parameterized for safety.
+        var sql = $@"
             SELECT source_id, source_type, content_text, metadata,
-                   1 - (embedding <=> @queryVec::vector) AS similarity
+                   1 - (embedding::vector <=> '{vectorLiteral}'::vector) AS similarity
             FROM embeddings
             WHERE tenant_id = @tenantId
               AND patient_id = @patientId
               AND source_type = @sourceType
               AND embedding IS NOT NULL
-            ORDER BY embedding <=> @queryVec::vector
+            ORDER BY embedding::vector <=> '{vectorLiteral}'::vector
             LIMIT @limit";
 
         var results = new List<EmbeddingSearchResult>();
@@ -118,11 +121,6 @@ public class EmbeddingService : IEmbeddingService
             pSource.ParameterName = "@sourceType";
             pSource.Value = sourceType;
             cmd.Parameters.Add(pSource);
-
-            var pVec = cmd.CreateParameter();
-            pVec.ParameterName = "@queryVec";
-            pVec.Value = vectorLiteral;
-            cmd.Parameters.Add(pVec);
 
             var pLimit = cmd.CreateParameter();
             pLimit.ParameterName = "@limit";

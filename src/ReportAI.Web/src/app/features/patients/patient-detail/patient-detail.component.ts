@@ -2,6 +2,9 @@ import { Component, OnInit, signal } from '@angular/core';
 import { SlicePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PatientService, PatientDetailDto } from '../../../core/services/patient.service';
+import { TemplateService, TemplateInferenceResult, TemplateListDto } from '../../../core/services/template.service';
+import { LivingBuilderService } from '../../../core/services/living-builder.service';
+import { InitializeBuilderDto } from '../../../core/services/report-builder.service';
 import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
 import { SessionListComponent } from '../../sessions/session-list/session-list.component';
 
@@ -91,6 +94,52 @@ import { SessionListComponent } from '../../sessions/session-list/session-list.c
         }
 
         @if (activeTab() === 'sessions') {
+          <!-- Documentar sesion action -->
+          <div class="mb-4 flex justify-end">
+            <button
+              (click)="startCopilotReport(p.id)"
+              [disabled]="isStartingCopilot()"
+              class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-medium hover:bg-primary-700 disabled:opacity-50 transition-colors"
+            >
+              @if (isStartingCopilot()) {
+                <svg class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span>Preparando...</span>
+              } @else {
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                </svg>
+                <span>Documentar sesión</span>
+              }
+            </button>
+          </div>
+
+          <!-- Template selector modal -->
+          @if (showTemplateSelector()) {
+            <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-50" (click)="showTemplateSelector.set(false)">
+              <div class="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4" (click)="$event.stopPropagation()">
+                <h3 class="text-lg font-semibold text-gray-900 mb-1">Seleccionar plantilla</h3>
+                <p class="text-sm text-gray-500 mb-4">No se pudo detectar la plantilla automáticamente. Seleccione una:</p>
+                <div class="space-y-2 max-h-64 overflow-y-auto">
+                  @for (t of availableTemplates(); track t.id) {
+                    <button
+                      (click)="selectTemplateAndStart(t.id, t.reportType)"
+                      class="w-full text-left px-4 py-3 border border-gray-200 rounded-lg hover:bg-primary-50 hover:border-primary-300 transition-colors"
+                    >
+                      <p class="text-sm font-medium text-gray-900">{{ t.name }}</p>
+                      <p class="text-xs text-gray-500">{{ t.reportType }}</p>
+                    </button>
+                  }
+                </div>
+                <button (click)="showTemplateSelector.set(false)" class="mt-4 w-full py-2 text-sm text-gray-500 hover:text-gray-700">
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          }
+
           <app-session-list [patientId]="p.id" />
         }
 
@@ -115,10 +164,17 @@ import { SessionListComponent } from '../../sessions/session-list/session-list.c
 export class PatientDetailComponent implements OnInit {
   patient = signal<PatientDetailDto | null>(null);
   activeTab = signal<'info' | 'sessions' | 'reports'>('info');
+  isStartingCopilot = signal(false);
+  showTemplateSelector = signal(false);
+  availableTemplates = signal<TemplateListDto[]>([]);
+  private pendingPatientId = '';
 
   constructor(
     private route: ActivatedRoute,
-    private patientService: PatientService
+    private router: Router,
+    private patientService: PatientService,
+    private templateService: TemplateService,
+    private livingBuilder: LivingBuilderService
   ) {}
 
   ngOnInit(): void {
@@ -128,5 +184,67 @@ export class PatientDetailComponent implements OnInit {
         next: (res) => this.patient.set(res.data),
       });
     }
+  }
+
+  startCopilotReport(patientId: string): void {
+    this.isStartingCopilot.set(true);
+    this.pendingPatientId = patientId;
+
+    // Try to auto-detect the best template
+    this.templateService.inferTemplate(patientId).subscribe({
+      next: (res) => {
+        const matches = res.data || [];
+        const bestMatch = matches.find((m) => m.confidence > 0.7);
+
+        if (bestMatch) {
+          this.initializeCopilotReport(patientId, bestMatch.templateId, bestMatch.reportType);
+        } else {
+          // Show template selector
+          this.isStartingCopilot.set(false);
+          this.loadTemplatesForSelector();
+        }
+      },
+      error: () => {
+        // Fallback: show template selector
+        this.isStartingCopilot.set(false);
+        this.loadTemplatesForSelector();
+      },
+    });
+  }
+
+  selectTemplateAndStart(templateId: string, reportType: string): void {
+    this.showTemplateSelector.set(false);
+    this.isStartingCopilot.set(true);
+    this.initializeCopilotReport(this.pendingPatientId, templateId, reportType);
+  }
+
+  private loadTemplatesForSelector(): void {
+    this.templateService.getSystemTemplates().subscribe({
+      next: (res) => {
+        this.availableTemplates.set(res.data || []);
+        this.showTemplateSelector.set(true);
+      },
+    });
+  }
+
+  private initializeCopilotReport(patientId: string, templateId: string, reportType: string): void {
+    const dto: InitializeBuilderDto = {
+      patientId,
+      templateId,
+      reportType,
+      sessionIds: [],
+    };
+
+    this.livingBuilder.initialize(dto).subscribe({
+      next: (res) => {
+        this.isStartingCopilot.set(false);
+        this.router.navigate(['/reports', 'living', res.data.reportId], {
+          queryParams: { templateId },
+        });
+      },
+      error: () => {
+        this.isStartingCopilot.set(false);
+      },
+    });
   }
 }
